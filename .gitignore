@@ -1,0 +1,21 @@
+# Game data: copyrighted id Software assets. NEVER commit any of it.
+# Use `make data` to copy it from your own Quake install.
+/id1/
+/hipnotic/
+/rogue/
+*.pak
+*.pk3
+*.kpf
+*.ogg
+*.bsp
+*.lit
+*.dem
+*.mdl
+*.lmp
+
+# Build output
+Quake/WinQuake/build-macos/
+*.o
+*.log
+
+.DS_Store

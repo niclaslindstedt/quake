@@ -1,0 +1,210 @@
+# Quake 1 — vanilla reference
+
+## Purpose
+
+This directory is a **reference copy of the original Quake (1996)**. Use it to check how the
+original game does things, and how it looks and behaves: engine code, renderer, physics,
+networking, menus, console, file formats. Its value depends on it staying vanilla:
+
+- **Do not "improve" the engine.** No bug fixes to game behavior, no renderer upgrades, no new
+  features, no modernised defaults. When you answer "how does Quake do X", answer from the code
+  as id wrote it.
+- The only acceptable changes are those needed to compile and run on modern macOS:
+  platform layer, 64-bit correctness and compiler fixes. Keep them minimal and comment them.
+  Add any new deviation to the list below.
+- When you cite behavior, cite the source file and function (e.g. `WinQuake/sv_phys.c:SV_Physics_Toss`).
+
+## Layout
+
+```
+quake/
+  Makefile            make / make data / make run / make clean  (wraps Quake/WinQuake/Makefile.macos)
+  run.sh              starts the engine with -basedir .  (extra args are passed through)
+  config/default.cfg  key bindings installed as id1/default.cfg (NOT from id, see Deviations)
+  tools/agentshot.py  automation: place player, screenshot, fps/render stats (see Agent tooling)
+  id1/                game data: local only, git-ignored, NEVER commit or publish
+    pak0.pak          2021 re-release pak: shareware + registered content in one file
+    music/trackNN.ogg CD soundtrack (stands in for CD audio)
+    localization/loc_english.txt   extracted from the re-release QuakeEX.kpf (see below)
+    agent/            scratch cfgs written by tools/agentshot.py
+  Quake/              source of https://github.com/id-Software/Quake (commit bf4ac42) + macOS port
+    WinQuake/         the engine that is built (software renderer, NetQuake)
+      macos/          new macOS/SDL2 platform layer and agent commands (all new code lives here)
+      Makefile.macos  build file for this port; output in WinQuake/build-macos/quake
+      gl_*.c          GLQuake renderer: in the tree for reference, NOT built
+    QW/               QuakeWorld client/server source: reference only, NOT built
+    qw-qc/            QuakeWorld QuakeC source: reference only
+```
+
+## Game data (never committed)
+
+The repository contains **source code only**. Paks, music, localization and every other
+id asset are git-ignored (`.gitignore`). Never add them, not even with `git add -f`. Check
+`git status` before committing. To set up a checkout from your own Quake install:
+
+```
+make data                      # GAMEDIR defaults to ~/Games/Quake
+make data GAMEDIR=/path/to/Quake
+```
+
+This copies `id1/pak*.pak` and `id1/music/`, extracts `localization/loc_english.txt` from
+`QuakeEX.kpf` (re-release installs), and installs `config/default.cfg`. On this machine the
+original install is `~/Games/Quake`: a Windows install with the hipnotic, rogue, ad and quoth mods
+and others. Only `id1` is used here.
+
+## Build and run
+
+Needs Homebrew `sdl2` and `sdl2_mixer`.
+
+```
+make                          # build
+make run                      # build if needed, then play
+make run ARGS="+map e1m1"     # pass engine args: -width 800 -height 600 -fullscreen -scale 1 -hidden ...
+./run.sh +timedemo demo1      # benchmark; prints "N frames X seconds Y fps"
+```
+
+- Default resolution is 640x480 (8-bit software renderer). The window is scaled by an integer
+  factor to fit the desktop. Max is 1280x1024 (`MAXWIDTH`/`MAXHEIGHT` in `r_shared.h`).
+- Cmd/Alt+Enter toggles fullscreen; Cmd+Q quits; `` ` `` opens the console.
+- `config.cfg` is written to `id1/` on a clean quit (SIGTERM counts as clean, through SDL_QUIT).
+  Delete it to get the defaults back. `agent_quit` does not write it.
+- The engine prints `PackFile:` / `FindFile:` lines for every file it loads. That is original behavior.
+
+## Agent tooling
+
+Use this to look at how the original game renders a place, or to measure it.
+`screencapture` does not work from the agent sandbox, so always use these tools.
+
+### tools/agentshot.py (start here)
+
+```
+tools/agentshot.py --map e1m1 --out /tmp/q1/e1m1
+tools/agentshot.py --map e1m1 --pos 480 -100 88 --angles 20 180 0 --weapon lightning \
+    --pause --bench 120 --out /tmp/q1/shot
+tools/agentshot.py --map dm3 --pos ... --angles ... --nohud --cmd "r_drawviewmodel 0" --out /tmp/q1/x
+tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mid-demo screenshot
+```
+
+The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).
+It waits until the map is loaded and the console has retracted, then:
+
+1. enables god and notarget (`--no-god`, `--no-notarget` to skip)
+2. gives the weapon and ammo, then selects the weapon
+3. runs `setpos`, then any `--cmd` lines
+4. waits `--settle` frames (default 30)
+5. runs `setpos` again and pauses the world if `--pause` (hides the pause plaque)
+6. measures `--bench` frames (default 60), captures the screenshot, and quits
+
+Outputs: `<out>.png` (native engine resolution, exactly the 8-bit frame through the palette),
+`<out>.json` and `<out>.log` (engine stdout). The JSON is also printed to stdout. Exit code 0 means
+success. A run takes about 2–3 s.
+
+- Weapons: `axe shotgun supershotgun nailgun supernailgun grenadelauncher rocketlauncher lightning`,
+  or `1`–`8`, or `sg ssg ng sng gl rl lg`.
+- Other options: `--skill 0-3`, `--fov`, `--width/--height`, `--timeout`.
+- `--pos` is the player **origin**; the eye is origin + 22 z (`state.eye` in the JSON).
+- `--angles` is pitch yaw roll in degrees: pitch > 0 looks **down**, yaw 0 = +X, 90 = +Y.
+  Angles sent by the server are quantised to 360/256 degrees (vanilla protocol), so expect
+  e.g. -19.7 for -20.
+- Find coordinates with `getpos` in the console, or read `state.setpos` from a previous run's
+  JSON: it is a ready-to-paste `setpos` line. The default spawn of e1m1 is `480 -352 88`, yaw 90.
+
+JSON fields:
+- `bench.fps`: real frame rate. It is **capped at 72** by `Host_FilterTime`, which is vanilla.
+- `bench.fps_uncapped`: 1000 / (render_ms + present_ms).
+- `bench.frame_ms`, `bench.render_ms` and `bench.present_ms`: avg/min/max. `render_ms` runs from the
+  start of `R_RenderView` until the frame is complete (3D view + 2D); `present_ms` is palette
+  conversion + SDL.
+- `bench.per_frame_avg`: the `r_speeds` counters (`faceclip`, `polys_considered`, `polys_drawn`)
+  plus alias models drawn, visible entities, surface-cache builds (`c_surf`), and out-of-surfaces/edges.
+- `state`: map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
+  monsters/secrets counts, skill, time, paused, view leaf and contents, resolution, refdef rect,
+  fov, viewsize.
+
+### Console commands (macos/agent.c; not in vanilla Quake)
+
+| Command | Effect |
+|---|---|
+| `setpos x y z [pitch yaw roll]` | Teleport the local player (needs a local server). Zeroes velocity and sends `svc_setangle`. |
+| `getpos` | Print the current position as a `setpos ...` line. |
+| `agent_when_ready <cmds>` | Run `<cmds>` once the client is fully signed on, the console has retracted, and `agent_settle` (default 10) frames have passed. |
+| `agent_sleep <frames> <cmds>` | Run `<cmds>` after N presented frames. Quote multiple commands: `agent_sleep 10 "god; impulse 7"`. |
+| `agent_capture <file.png>` | Write the next finished frame as a PNG at native resolution. |
+| `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
+| `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
+| `agent_quit` | Exit immediately: no quit menu, no `config.cfg` write. |
+| `-hidden` (command-line option) | Create the window hidden; rendering and capture still work. |
+
+Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <2-8|s|n|r|c|h> [n]`,
+`impulse <n>` (weapon select, 9 = all weapons), `map`, `skill`, `pause` (needs `pausable 1`),
+`showpause 0`, `viewsize 120` (no HUD), `fov`, `r_drawviewmodel 0`, `r_speeds 1`,
+`r_dspeeds 1`, `timedemo demo1`, `screenshot` (writes `id1/quakeNN.pcx`).
+
+You can also drive the engine by hand: `./run.sh -hidden -nosound +map e1m1 +agent_when_ready exec agent/x.cfg`.
+Write the cfg into `id1/agent/`, and end it with `agent_quit`. Always make sure no `quake`
+process is left running (`pkill -f build-macos/quake`).
+
+## Data caveat: the re-release progs.dat
+
+The only data available is the **2021 re-release** `pak0.pak`. Its maps, models, sounds and
+textures are the originals, plus `.lit` files that this engine ignores. But its **`progs.dat`
+(the QuakeC game logic) is the re-release version, not 1.06/1.09.** It uses only standard
+builtins, so it runs on this engine, with these differences:
+
+- It prints localization keys (`$qc_got_item`, `$map_start_e1`) with `{}`/`{0}` placeholders
+  instead of literal text. These are resolved by `macos/loc.c` using `id1/localization/loc_english.txt`.
+- It reads and writes the cvars `campaign` and `horde`. These are registered as dummies in `sv_main.c`.
+- Maps contain a `fog` worldspawn key, which gives a harmless "'fog' is not a field" warning.
+
+For **original QuakeC game logic** (monsters, weapons, items), the 1.06 QuakeC source is not in
+this repo. Treat `id1` gameplay details that come from progs as "re-release", not vanilla.
+`Quake/qw-qc/` is the QuakeWorld variant: close, but not identical.
+
+## Deviations from upstream id source
+
+All in `Quake/WinQuake/`. To see the exact edits, diff against upstream id-Software/Quake commit bf4ac42 (`git log` here starts with the pristine upstream import).
+
+Platform layer (new files in `macos/`, replacing `sys_linux.c`, `vid_x.c`, `snd_linux.c`, `cd_linux.c`):
+- `sys_sdl.c`: main loop, timers (SDL performance counter), file I/O. Heap defaults to 64 MB
+  (original Linux: 8 MB; use `-mem N`). Sleeps 1 ms per frame, except during timedemo.
+- `vid_sdl.c`: 8-bit framebuffer → palette → ARGB texture → SDL renderer. Also input
+  (key mapping, relative mouse grabbed only while `key_dest == key_game`).
+- `snd_sdl.c`: Quake's DMA ring buffer, consumed by an SDL_mixer post-mix callback at 44.1 kHz.
+- `cd_sdl.c`: `CDAudio_*` plays `<gamedir>/music/trackNN.{ogg,mp3,flac,wav}`. Adds a `cd` command.
+- `loc.c`: re-release string localization (not original).
+- `agent.c`: automation commands (`setpos`, `agent_*`) and a PNG writer. These are debug aids,
+  not original. `vid_sdl.c` calls `Agent_Frame` once per presented frame and supports `-hidden`.
+- x86 assembly is not used (`id386` = 0). The C fallbacks are id's own.
+
+Engine edits (64-bit and compiler fixes only):
+- QuakeC strings: `pr_strings + ofs` / `ptr - pr_strings` replaced with `PR_GetString` /
+  `PR_SetEngineString` (`pr_edict.c`). Engine-side strings outside the progs block get negative
+  indices into a table. `G_STRING`/`E_STRING` in `progs.h` use it.
+- Edict size rounded up to 8 bytes; surface cache blocks are 8-byte aligned (`d_surf.c`).
+- `STRUCT_FROM_LINK` and `D_SCAlloc` use `offsetof`; pointer→int casts fixed (`d_edge.c`, `snd_mem.c`).
+- Missing includes and prototypes (`net_udp.c`, `world.h`, `quakedef.h`).
+- Re-release hooks: `PF_VarString` and `PF_WriteString` (`pr_cmds.c`) and the server info message
+  (`sv_main.c`) pass strings through `LOC_GetString`. `PF_VarString`'s buffer is 1024 (was 256).
+- `r_main.c:R_RenderView_` always sets `r_time1` (originally only when `r_speeds`, `r_dspeeds`
+  or `r_timegraph` was on), so the agent can report render time. It has no visible effect.
+- Built with `-fcommon` because the code relies on tentative definitions shared across files.
+
+Data not from id:
+- `config/default.cfg` (installed as `id1/default.cfg`) is hand-written: the re-release pak ships none. It has a classic-style layout
+  plus WASD, mouse1 attack and `+mlook`. **Don't use it as a reference for the original default
+  bindings.**
+
+## Where things are (WinQuake)
+
+| Area | Files |
+|---|---|
+| Main loop / host | `host.c` (`Host_Frame`, 72 fps cap in `Host_FilterTime`), `host_cmd.c` |
+| Server / physics | `sv_main.c`, `sv_phys.c`, `sv_move.c` (monster stepping), `sv_user.c`, `world.c` (hull traces) |
+| QuakeC VM | `pr_exec.c`, `pr_edict.c` (entity parsing, progs loading), `pr_cmds.c` (builtins) |
+| Client | `cl_main.c`, `cl_parse.c` (protocol), `cl_input.c`, `cl_tent.c`, `cl_demo.c`, `view.c` (bob, roll, damage kick, palette shifts), `chase.c` |
+| Software renderer | `r_*.c` (front end: BSP, edges, alias models, particles), `d_*.c` (rasterisers, surface cache), `draw.c` (2D) |
+| Models / BSP loading | `model.c`, `bspfile.h`, `modelgen.h`, `spritegn.h` |
+| UI | `menu.c`, `console.c`, `sbar.c` (status bar), `screen.c`, `keys.c` |
+| Sound | `snd_dma.c` (spatialisation, channels), `snd_mix.c`, `snd_mem.c` (WAV loading/resampling) |
+| Filesystem / utils | `common.c` (pak files, `COM_*`, parsing), `cmd.c`, `cvar.c`, `zone.c` (hunk/zone/cache memory), `wad.c`, `mathlib.c` |
+| Networking | `net_main.c`, `net_dgrm.c`, `net_udp.c`, `net_loop.c`, `protocol.h` |

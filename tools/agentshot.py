@@ -1,0 +1,225 @@
+#!/usr/bin/env python3.12
+"""agentshot.py -- drive vanilla Quake from scripts: load a map, place the player,
+pick a weapon, take a screenshot and collect fps / renderer statistics.
+
+Examples
+  tools/agentshot.py --map e1m1 --out /tmp/e1m1
+  tools/agentshot.py --map e1m1 --pos 480 -352 88 --angles 0 90 0 --weapon rocketlauncher \
+      --pause --bench 120 --out /tmp/shot
+  tools/agentshot.py --map start --pos 0 0 0 --cmd "r_drawviewmodel 0" --nohud --out /tmp/x
+  tools/agentshot.py --demo demo1 --out /tmp/demo1      # timedemo benchmark
+
+Outputs <out>.png (native engine resolution), <out>.json (bench + state), <out>.log
+(engine stdout). Prints the JSON to stdout. Exit status 0 on success.
+Positions are the player origin (eye is origin + 22 z). Angles are pitch yaw roll
+in degrees (pitch > 0 looks down, yaw 0 = +x, 90 = +y).
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENGINE = os.path.join(ROOT, "Quake", "WinQuake", "build-macos", "quake")
+AGENT_DIR = os.path.join(ROOT, "id1", "agent")     # cfg scratch files (exec'd as agent/*.cfg)
+
+WEAPONS = {  # name -> (give item, impulse)
+    "axe": (None, 1),
+    "shotgun": ("2", 2),
+    "supershotgun": ("3", 3),
+    "nailgun": ("4", 4),
+    "supernailgun": ("5", 5),
+    "grenadelauncher": ("6", 6),
+    "rocketlauncher": ("7", 7),
+    "lightning": ("8", 8),
+}
+WEAPON_ALIASES = {"ssg": "supershotgun", "sg": "shotgun", "ng": "nailgun", "sng": "supernailgun",
+                  "gl": "grenadelauncher", "rl": "rocketlauncher", "lg": "lightning",
+                  "thunderbolt": "lightning"}
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--map", help="map to load, e.g. e1m1, start, dm3")
+    p.add_argument("--demo", help="run a timedemo instead (e.g. demo1) and report fps")
+    p.add_argument("--pos", nargs=3, type=float, metavar=("X", "Y", "Z"), help="player origin")
+    p.add_argument("--angles", nargs=3, type=float, metavar=("PITCH", "YAW", "ROLL"), help="view angles")
+    p.add_argument("--weapon", help="axe shotgun supershotgun nailgun supernailgun grenadelauncher "
+                                    "rocketlauncher lightning (or 1-8, sg/ssg/ng/sng/gl/rl/lg)")
+    p.add_argument("--skill", type=int, default=1, help="0-3 (default 1)")
+    p.add_argument("--no-god", action="store_true", help="don't enable god mode")
+    p.add_argument("--no-notarget", action="store_true", help="don't enable notarget")
+    p.add_argument("--pause", action="store_true", help="freeze the world before measuring/capturing")
+    p.add_argument("--nohud", action="store_true", help="hide the status bar (viewsize 120)")
+    p.add_argument("--fov", type=float, help="field of view (default 90)")
+    p.add_argument("--settle", type=int, default=30, help="frames to wait after setup (default 30)")
+    p.add_argument("--bench", type=int, default=60, help="frames to measure (default 60)")
+    p.add_argument("--width", type=int, default=640)
+    p.add_argument("--height", type=int)
+    p.add_argument("--cmd", action="append", default=[], help="extra console command (repeatable), run after setup")
+    p.add_argument("--show", action="store_true", help="show the window (default: hidden)")
+    p.add_argument("--sound", action="store_true", help="enable sound/music (default: off)")
+    p.add_argument("--timeout", type=float, default=90)
+    p.add_argument("--out", required=True, help="output path without extension")
+    a = p.parse_args()
+    if not a.map and not a.demo:
+        p.error("--map or --demo is required")
+    return a
+
+
+def weapon_cmds(name):
+    if name is None:
+        return []
+    name = name.lower()
+    if name.isdigit():
+        n = int(name)
+        name = next((k for k, v in WEAPONS.items() if v[1] == n), None)
+    name = WEAPON_ALIASES.get(name, name)
+    if name not in WEAPONS:
+        sys.exit(f"unknown weapon {name!r}; choose from {', '.join(WEAPONS)}")
+    give, impulse = WEAPONS[name]
+    cmds = ["give s 100", "give n 200", "give r 100", "give c 100"]
+    if give:
+        cmds.append(f"give {give}")
+    cmds.append(f"impulse {impulse}")
+    return cmds
+
+
+def write_cfg(name, lines):
+    with open(os.path.join(AGENT_DIR, name), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def run(args):
+    if not os.path.exists(ENGINE):
+        subprocess.run(["make", "-s", "-C", ROOT], check=True)
+    os.makedirs(AGENT_DIR, exist_ok=True)
+    out = os.path.abspath(args.out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    png, js, log = out + ".png", out + ".json", out + ".log"
+    for f in (png, js):
+        if os.path.exists(f):
+            os.remove(f)
+    tag = f"{os.getpid()}"
+
+    cmdline = [ENGINE, "-basedir", ROOT, "-width", str(args.width)]
+    if args.height:
+        cmdline += ["-height", str(args.height)]
+    if not args.show:
+        cmdline += ["-hidden"]
+    if not args.sound:
+        cmdline += ["-nosound", "-nocdaudio"]
+
+    if args.demo:
+        # timedemo: engine prints "N frames S seconds F fps"; capture a frame half way
+        write_cfg(f"d{tag}.cfg", [f"agent_capture {png}"])
+        cmdline += ["+timedemo", args.demo, "+agent_sleep", "200", "exec", f"agent/d{tag}.cfg"]
+    else:
+        setup = []
+        if not args.no_god:
+            setup.append("god")
+        if not args.no_notarget:
+            setup.append("notarget")
+        setup += weapon_cmds(args.weapon)
+        if args.fov:
+            setup.append(f"fov {args.fov}")
+        if args.nohud:
+            setup.append("viewsize 120")
+        setpos = ""
+        if args.pos:
+            ang = " ".join(str(v) for v in args.angles) if args.angles else ""
+            setpos = f"setpos {' '.join(str(v) for v in args.pos)} {ang}".strip()
+        elif args.angles:
+            sys.exit("--angles requires --pos")
+        if setpos:
+            setup.append(setpos)
+        setup += args.cmd
+        setup.append(f"agent_sleep {args.settle} exec agent/b{tag}.cfg")
+        write_cfg(f"a{tag}.cfg", setup)
+
+        # re-apply the position right before freezing, so falling/sliding doesn't move it
+        p2 = []
+        if setpos:
+            p2.append(setpos)
+        if args.pause:
+            p2 += ["showpause 0", "pause"]
+        p2.append(f"agent_sleep 5 exec agent/c{tag}.cfg")
+        write_cfg(f"b{tag}.cfg", p2)
+
+        write_cfg(f"c{tag}.cfg", [
+            f"agent_bench {args.bench} {js}",
+            f"agent_sleep {args.bench + 2} exec agent/e{tag}.cfg",
+        ])
+        write_cfg(f"e{tag}.cfg", [f"agent_capture {png}", "agent_sleep 3 agent_quit"])
+
+        cmdline += ["+scr_conspeed", "100000", "+con_notifytime", "0", "+skill", str(args.skill), "+map", args.map,
+                    "+agent_when_ready", "exec", f"agent/a{tag}.cfg"]
+
+    start = time.time()
+    demo_re = re.compile(r"(\d+) frames\s+([\d.]+) seconds\s+([\d.]+) fps")
+    demo_result = None
+    lines = []
+
+    def reader(stream):
+        for line in stream:
+            lines.append(line)
+
+    with open(log, "w") as logf:
+        proc = subprocess.Popen(cmdline, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace")
+        t = threading.Thread(target=reader, args=(proc.stdout,), daemon=True)
+        t.start()
+        try:
+            while proc.poll() is None:
+                if args.demo:
+                    m = demo_re.search("".join(lines[-5:]))
+                    if m:
+                        demo_result = {"frames": int(m.group(1)), "seconds": float(m.group(2)),
+                                       "fps": float(m.group(3))}
+                        time.sleep(0.5)     # let the half-way screenshot finish if pending
+                        break
+                if time.time() - start > args.timeout:
+                    print(f"timeout after {args.timeout}s; see {log}", file=sys.stderr)
+                    break
+                time.sleep(0.05)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            t.join(timeout=2)
+            logf.write("".join(lines))
+
+    for f in os.listdir(AGENT_DIR):
+        if tag in f:
+            os.remove(os.path.join(AGENT_DIR, f))
+
+    if args.demo:
+        if demo_result is None:
+            return 1
+        result = {"timedemo": dict(demo=args.demo, **demo_result),
+                  "screenshot": png if os.path.exists(png) else None, "log": log}
+        with open(js, "w") as f:
+            json.dump(result, f, indent=2)
+        print(json.dumps(result, indent=2))
+        return 0
+
+    if not os.path.exists(js):
+        print(f"no stats written; see {log}", file=sys.stderr)
+        return 1
+    with open(js) as f:
+        result = json.load(f)
+    result["screenshot"] = png if os.path.exists(png) else None
+    result["log"] = log
+    with open(js, "w") as f:
+        json.dump(result, f, indent=2)
+    print(json.dumps(result, indent=2))
+    return 0 if result["screenshot"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(run(parse_args()))
