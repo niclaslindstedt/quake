@@ -86,7 +86,7 @@ void D_InitCaches (void *buffer, int size)
 	if (!msg_suppress_1)
 		Con_Printf ("%ik surface cache\n", size/1024);
 
-	sc_size = size - GUARDSIZE;
+	sc_size = (size - GUARDSIZE) & ~7;
 	sc_base = (surfcache_t *)buffer;
 	sc_rover = sc_base;
 	
@@ -138,8 +138,8 @@ surfcache_t     *D_SCAlloc (int width, int size)
 	if ((size <= 0) || (size > 0x10000))
 		Sys_Error ("D_SCAlloc: bad cache size %d\n", size);
 	
-	size = (int)&((surfcache_t *)0)->data[size];
-	size = (size + 3) & ~3;
+	size = (int)(offsetof(surfcache_t, data) + size);
+	size = (size + 7) & ~7;	// 8-byte align for 64-bit pointers
 	if (size > sc_size)
 		Sys_Error ("D_SCAlloc: %i > cache size",size);
 

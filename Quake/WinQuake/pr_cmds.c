@@ -33,12 +33,25 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 char *PF_VarString (int	first)
 {
 	int		i;
-	static char out[256];
-	
+	static char out[1024];
+	char	*format, *args[8];
+
 	out[0] = 0;
+	if (pr_argc > first)
+	{
+		// re-release progs: "$key" strings with {} placeholders
+		format = LOC_GetString (G_STRING((OFS_PARM0+first*3)));
+		if (LOC_HasPlaceholders (format))
+		{
+			for (i=first+1 ; i<pr_argc && i-first-1 < 8 ; i++)
+				args[i-first-1] = LOC_GetString (G_STRING((OFS_PARM0+i*3)));
+			LOC_Format (format, args, i-first-1, out, sizeof(out));
+			return out;
+		}
+	}
 	for (i=first ; i<pr_argc ; i++)
 	{
-		strcat (out, G_STRING((OFS_PARM0+i*3)));
+		strncat (out, LOC_GetString (G_STRING((OFS_PARM0+i*3))), sizeof(out) - 1 - strlen(out));
 	}
 	return out;
 }
@@ -61,7 +74,7 @@ void PF_error (void)
 	
 	s = PF_VarString(0);
 	Con_Printf ("======SERVER ERROR in %s:\n%s\n"
-	,pr_strings + pr_xfunction->s_name,s);
+	,PR_GetString(pr_xfunction->s_name),s);
 	ed = PROG_TO_EDICT(pr_global_struct->self);
 	ED_Print (ed);
 
@@ -85,7 +98,7 @@ void PF_objerror (void)
 	
 	s = PF_VarString(0);
 	Con_Printf ("======OBJECT ERROR in %s:\n%s\n"
-	,pr_strings + pr_xfunction->s_name,s);
+	,PR_GetString(pr_xfunction->s_name),s);
 	ed = PROG_TO_EDICT(pr_global_struct->self);
 	ED_Print (ed);
 	ED_Free (ed);
@@ -250,7 +263,7 @@ void PF_setmodel (void)
 		PR_RunError ("no precache: %s\n", m);
 		
 
-	e->v.model = m - pr_strings;
+	e->v.model = PR_SetEngineString(m);
 	e->v.modelindex = i; //SV_ModelIndex (m);
 
 	mod = sv.models[ (int)e->v.modelindex];  // Mod_ForName (m, true);
@@ -931,7 +944,7 @@ void PF_ftos (void)
 		sprintf (pr_string_temp, "%d",(int)v);
 	else
 		sprintf (pr_string_temp, "%5.1f",v);
-	G_INT(OFS_RETURN) = pr_string_temp - pr_strings;
+	G_INT(OFS_RETURN) = PR_SetEngineString(pr_string_temp);
 }
 
 void PF_fabs (void)
@@ -944,14 +957,14 @@ void PF_fabs (void)
 void PF_vtos (void)
 {
 	sprintf (pr_string_temp, "'%5.1f %5.1f %5.1f'", G_VECTOR(OFS_PARM0)[0], G_VECTOR(OFS_PARM0)[1], G_VECTOR(OFS_PARM0)[2]);
-	G_INT(OFS_RETURN) = pr_string_temp - pr_strings;
+	G_INT(OFS_RETURN) = PR_SetEngineString(pr_string_temp);
 }
 
 #ifdef QUAKE2
 void PF_etos (void)
 {
 	sprintf (pr_string_temp, "entity %i", G_EDICTNUM(OFS_PARM0));
-	G_INT(OFS_RETURN) = pr_string_temp - pr_strings;
+	G_INT(OFS_RETURN) = PR_SetEngineString(pr_string_temp);
 }
 #endif
 
@@ -1568,7 +1581,7 @@ void PF_WriteCoord (void)
 
 void PF_WriteString (void)
 {
-	MSG_WriteString (WriteDest(), G_STRING(OFS_PARM1));
+	MSG_WriteString (WriteDest(), LOC_GetString (G_STRING(OFS_PARM1)));
 }
 
 
@@ -1590,7 +1603,7 @@ void PF_makestatic (void)
 
 	MSG_WriteByte (&sv.signon,svc_spawnstatic);
 
-	MSG_WriteByte (&sv.signon, SV_ModelIndex(pr_strings + ent->v.model));
+	MSG_WriteByte (&sv.signon, SV_ModelIndex(PR_GetString(ent->v.model)));
 
 	MSG_WriteByte (&sv.signon, ent->v.frame);
 	MSG_WriteByte (&sv.signon, ent->v.colormap);

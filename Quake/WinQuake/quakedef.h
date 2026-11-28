@@ -44,6 +44,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdio.h>
 #include <stdlib.h>
 #include <setjmp.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #if defined(_WIN32) && !defined(WINDED)
 
@@ -333,3 +335,8 @@ extern	cvar_t	chase_active;
 void Chase_Init (void);
 void Chase_Reset (void);
 void Chase_Update (void);
+
+// localization of re-release "$key" strings (macos/loc.c)
+char *LOC_GetString (char *s);
+qboolean LOC_HasPlaceholders (char *s);
+void LOC_Format (char *format, char **args, int numargs, char *out, int outsize);
