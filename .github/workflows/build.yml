@@ -1,0 +1,43 @@
+# Compile-only CI. No game data is used (or allowed) here.
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: ${{ matrix.os }} ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, cc: gcc }
+          - { os: ubuntu-latest, cc: clang }
+          - { os: ubuntu-24.04-arm, cc: gcc }
+          - { os: macos-latest, cc: clang }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang pkg-config libsdl2-dev libsdl2-mixer-dev zlib1g-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install sdl2 sdl2_mixer pkg-config
+
+      - name: Build
+        run: make CC=${{ matrix.cc }}
+
+      - name: Check binary
+        run: |
+          bin=Quake/WinQuake/build-$(uname -s | tr A-Z a-z)/quake
+          test -x "$bin"
+          file "$bin"
+
+      - name: Tool help
+        run: python3 tools/agentshot.py -h
