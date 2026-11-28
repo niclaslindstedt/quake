@@ -164,6 +164,9 @@ def run(args):
     demo_re = re.compile(r"(\d+) frames\s+([\d.]+) seconds\s+([\d.]+) fps")
     demo_result = None
     lines = []
+    # engine errors that mean the run can't succeed: fail fast instead of waiting for the timeout
+    fatal_re = re.compile(r"^(Error: |Host_Error: |Couldn't spawn server |Can't find demo |ERROR: couldn't open)", re.M)
+    fatal = None
 
     def reader(stream):
         for line in stream:
@@ -176,6 +179,11 @@ def run(args):
         t.start()
         try:
             while proc.poll() is None:
+                m = fatal_re.search("".join(lines[-20:]))
+                if m:
+                    fatal = "".join(lines[-20:])[m.start():].splitlines()[0]
+                    print(f"engine error: {fatal}; see {log}", file=sys.stderr)
+                    break
                 if args.demo:
                     m = demo_re.search("".join(lines[-5:]))
                     if m:

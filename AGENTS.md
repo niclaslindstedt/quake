@@ -98,6 +98,8 @@ It waits until the map is loaded and the console has retracted, then:
 Outputs: `<out>.png` (native engine resolution, exactly the 8-bit frame through the palette),
 `<out>.json` and `<out>.log` (engine stdout). The JSON is also printed to stdout. Exit code 0 means
 success. A run takes about 2–3 s.
+Engine errors (unknown map or demo, `Host_Error`, `Sys_Error`) make the run fail in about a second.
+The interface is the same as in the Quake 2 reference repo (`niclaslindstedt/quake2`).
 
 - Weapons: `axe shotgun supershotgun nailgun supernailgun grenadelauncher rocketlauncher lightning`,
   or `1`–`8`, or `sg ssg ng sng gl rl lg`.
@@ -105,7 +107,7 @@ success. A run takes about 2–3 s.
 - `--pos` is the player **origin**; the eye is origin + 22 z (`state.eye` in the JSON).
 - `--angles` is pitch yaw roll in degrees: pitch > 0 looks **down**, yaw 0 = +X, 90 = +Y.
   Angles sent by the server are quantised to 360/256 degrees (vanilla protocol), so expect
-  e.g. -19.7 for -20.
+  e.g. -19.7 for -20. (Quake 2 sends 16-bit angles, so its results are almost exact.)
 - Find coordinates with `getpos` in the console, or read `state.setpos` from a previous run's
   JSON: it is a ready-to-paste `setpos` line. The default spawn of e1m1 is `480 -352 88`, yaw 90.
 
