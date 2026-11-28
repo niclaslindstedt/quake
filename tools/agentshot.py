@@ -25,8 +25,11 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENGINE = os.path.join(ROOT, "Quake", "WinQuake", "build-macos", "quake")
-AGENT_DIR = os.path.join(ROOT, "id1", "agent")     # cfg scratch files (exec'd as agent/*.cfg)
+# build-darwin / build-linux, as written by Quake/WinQuake/Makefile.sdl
+ENGINE = os.path.join(ROOT, "Quake", "WinQuake", "build-" + os.uname().sysname.lower(), "quake")
+# cfg scratch files id1/agent_*.cfg. They live in the gamedir root, not a subdirectory:
+# with the shareware pak0 (no pak1) COM_FindFile refuses paths containing "/" (vanilla).
+AGENT_DIR = os.path.join(ROOT, "id1")
 
 WEAPONS = {  # name -> (give item, impulse)
     "axe": (None, 1),
@@ -107,7 +110,8 @@ def run(args):
             os.remove(f)
     tag = f"{os.getpid()}"
 
-    cmdline = [ENGINE, "-basedir", ROOT, "-width", str(args.width)]
+    # relative basedir (cwd is ROOT): engine paths are limited to MAX_OSPATH (128) chars
+    cmdline = [ENGINE, "-basedir", ".", "-width", str(args.width)]
     if args.height:
         cmdline += ["-height", str(args.height)]
     if not args.show:
@@ -117,8 +121,8 @@ def run(args):
 
     if args.demo:
         # timedemo: engine prints "N frames S seconds F fps"; capture a frame half way
-        write_cfg(f"d{tag}.cfg", [f"agent_capture {png}"])
-        cmdline += ["+timedemo", args.demo, "+agent_sleep", "200", "exec", f"agent/d{tag}.cfg"]
+        write_cfg(f"agent_d{tag}.cfg", [f"agent_capture {png}"])
+        cmdline += ["+timedemo", args.demo, "+agent_sleep", "200", "exec", f"agent_d{tag}.cfg"]
     else:
         setup = []
         if not args.no_god:
@@ -139,8 +143,8 @@ def run(args):
         if setpos:
             setup.append(setpos)
         setup += args.cmd
-        setup.append(f"agent_sleep {args.settle} exec agent/b{tag}.cfg")
-        write_cfg(f"a{tag}.cfg", setup)
+        setup.append(f"agent_sleep {args.settle} exec agent_b{tag}.cfg")
+        write_cfg(f"agent_a{tag}.cfg", setup)
 
         # re-apply the position right before freezing, so falling/sliding doesn't move it
         p2 = []
@@ -148,24 +152,24 @@ def run(args):
             p2.append(setpos)
         if args.pause:
             p2 += ["showpause 0", "pause"]
-        p2.append(f"agent_sleep 5 exec agent/c{tag}.cfg")
-        write_cfg(f"b{tag}.cfg", p2)
+        p2.append(f"agent_sleep 5 exec agent_c{tag}.cfg")
+        write_cfg(f"agent_b{tag}.cfg", p2)
 
-        write_cfg(f"c{tag}.cfg", [
+        write_cfg(f"agent_c{tag}.cfg", [
             f"agent_bench {args.bench} {js}",
-            f"agent_sleep {args.bench + 2} exec agent/e{tag}.cfg",
+            f"agent_sleep {args.bench + 2} exec agent_e{tag}.cfg",
         ])
-        write_cfg(f"e{tag}.cfg", [f"agent_capture {png}", "agent_sleep 3 agent_quit"])
+        write_cfg(f"agent_e{tag}.cfg", [f"agent_capture {png}", "agent_sleep 3 agent_quit"])
 
         cmdline += ["+scr_conspeed", "100000", "+con_notifytime", "0", "+skill", str(args.skill), "+map", args.map,
-                    "+agent_when_ready", "exec", f"agent/a{tag}.cfg"]
+                    "+agent_when_ready", "exec", f"agent_a{tag}.cfg"]
 
     start = time.time()
     demo_re = re.compile(r"(\d+) frames\s+([\d.]+) seconds\s+([\d.]+) fps")
     demo_result = None
     lines = []
     # engine errors that mean the run can't succeed: fail fast instead of waiting for the timeout
-    fatal_re = re.compile(r"^(Error: |Host_Error: |Couldn't spawn server |Can't find demo |ERROR: couldn't open)", re.M)
+    fatal_re = re.compile(r"^(Error: |Host_Error: |Couldn't spawn server |Can't find demo |ERROR: couldn't open|couldn't exec agent_)", re.M)
     fatal = None
 
     def reader(stream):
@@ -203,7 +207,7 @@ def run(args):
             logf.write("".join(lines))
 
     for f in os.listdir(AGENT_DIR):
-        if tag in f:
+        if f.startswith("agent_") and f.endswith(f"{tag}.cfg"):
             os.remove(os.path.join(AGENT_DIR, f))
 
     if args.demo:
@@ -217,7 +221,7 @@ def run(args):
         return 0
 
     if not os.path.exists(js):
-        print(f"no stats written; see {log}", file=sys.stderr)
+        print(f"no stats written (engine exit code {proc.returncode}); see {log}", file=sys.stderr)
         return 1
     with open(js) as f:
         result = json.load(f)

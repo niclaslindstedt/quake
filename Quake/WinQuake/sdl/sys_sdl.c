@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sys_sdl.c -- macOS / SDL2 system driver, derived from sys_linux.c
+// sys_sdl.c -- SDL2 system driver (macOS, Linux), derived from sys_linux.c
 
 #include <unistd.h>
 #include <signal.h>
@@ -311,7 +311,7 @@ int main (int c, char **v)
 
 	fcntl(0, F_SETFL, fcntl (0, F_GETFL, 0) | O_NONBLOCK);
 
-	printf ("Quake -- macOS SDL2 port of the id Software GPL release (WinQuake %4.2f)\n", (float)VERSION);
+	printf ("Quake -- SDL2 port of the id Software GPL release (WinQuake %4.2f)\n", (float)VERSION);
 
 	Host_Init(&parms);
 

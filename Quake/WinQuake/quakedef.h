@@ -336,7 +336,7 @@ void Chase_Init (void);
 void Chase_Reset (void);
 void Chase_Update (void);
 
-// localization of re-release "$key" strings (macos/loc.c)
+// localization of re-release "$key" strings (sdl/loc.c)
 char *LOC_GetString (char *s);
 qboolean LOC_HasPlaceholders (char *s);
 void LOC_Format (char *format, char **args, int numargs, char *out, int outsize);

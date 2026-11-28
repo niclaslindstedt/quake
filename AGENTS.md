@@ -9,7 +9,7 @@ networking, menus, console, file formats. Its value depends on it staying vanill
 - **Do not "improve" the engine.** No bug fixes to game behavior, no renderer upgrades, no new
   features, no modernised defaults. When you answer "how does Quake do X", answer from the code
   as id wrote it.
-- The only acceptable changes are those needed to compile and run on modern macOS:
+- The only acceptable changes are those needed to compile and run on modern macOS and Linux:
   platform layer, 64-bit correctness and compiler fixes. Keep them minimal and comment them.
   Add any new deviation to the list below.
 - When you cite behavior, cite the source file and function (e.g. `WinQuake/sv_phys.c:SV_Physics_Toss`).
@@ -18,7 +18,7 @@ networking, menus, console, file formats. Its value depends on it staying vanill
 
 ```
 quake/
-  Makefile            make / make data / make run / make clean  (wraps Quake/WinQuake/Makefile.macos)
+  Makefile            make / make data / make run / make clean  (wraps Quake/WinQuake/Makefile.sdl)
   run.sh              starts the engine with -basedir .  (extra args are passed through)
   config/default.cfg  key bindings installed as id1/default.cfg (NOT from id, see Deviations)
   tools/agentshot.py  automation: place player, screenshot, fps/render stats (see Agent tooling)
@@ -26,11 +26,11 @@ quake/
     pak0.pak          2021 re-release pak: shareware + registered content in one file
     music/trackNN.ogg CD soundtrack (stands in for CD audio)
     localization/loc_english.txt   extracted from the re-release QuakeEX.kpf (see below)
-    agent/            scratch cfgs written by tools/agentshot.py
-  Quake/              source of https://github.com/id-Software/Quake (commit bf4ac42) + macOS port
+    agent_*.cfg       scratch cfgs written (and removed) by tools/agentshot.py
+  Quake/              source of https://github.com/id-Software/Quake (commit bf4ac42) + SDL2 port
     WinQuake/         the engine that is built (software renderer, NetQuake)
-      macos/          new macOS/SDL2 platform layer and agent commands (all new code lives here)
-      Makefile.macos  build file for this port; output in WinQuake/build-macos/quake
+      sdl/            new SDL2 platform layer (macOS + Linux) and agent commands (all new code lives here)
+      Makefile.sdl    build file for this port; output in WinQuake/build-darwin/quake or build-linux/quake
       gl_*.c          GLQuake renderer: in the tree for reference, NOT built
     QW/               QuakeWorld client/server source: reference only, NOT built
     qw-qc/            QuakeWorld QuakeC source: reference only
@@ -54,7 +54,13 @@ and others. Only `id1` is used here.
 
 ## Build and run
 
-Needs Homebrew `sdl2` and `sdl2_mixer`.
+Builds on macOS (arm64/x86_64, clang) and Linux (x86_64/aarch64, gcc or clang) with one
+makefile (`Quake/WinQuake/Makefile.sdl`, picks the OS from `uname -s`). Dependencies:
+
+- macOS: `brew install sdl2 sdl2_mixer` (Homebrew include/lib paths are added automatically)
+- Debian/Ubuntu: `apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev`
+
+Flags come from `sdl2-config` and `pkg-config` (`SDL2_mixer`, `zlib`). `make CC=clang` or `CC=gcc` picks the compiler.
 
 ```
 make                          # build
@@ -65,7 +71,7 @@ make run ARGS="+map e1m1"     # pass engine args: -width 800 -height 600 -fullsc
 
 - Default resolution is 640x480 (8-bit software renderer). The window is scaled by an integer
   factor to fit the desktop. Max is 1280x1024 (`MAXWIDTH`/`MAXHEIGHT` in `r_shared.h`).
-- Cmd/Alt+Enter toggles fullscreen; Cmd+Q quits; `` ` `` opens the console.
+- Alt+Enter (Cmd+Enter on macOS) toggles fullscreen; Cmd+Q quits on macOS; `` ` `` opens the console.
 - `config.cfg` is written to `id1/` on a clean quit (SIGTERM counts as clean, through SDL_QUIT).
   Delete it to get the defaults back. `agent_quit` does not write it.
 - The engine prints `PackFile:` / `FindFile:` lines for every file it loads. That is original behavior.
@@ -101,6 +107,12 @@ success. A run takes about 2–3 s.
 Engine errors (unknown map or demo, `Host_Error`, `Sys_Error`) make the run fail in about a second.
 The interface is the same as in the Quake 2 reference repo (`niclaslindstedt/quake2`).
 
+Headless (Linux servers, CI, containers): the window is created hidden and the capture is
+taken from the 8-bit buffer, so no display is needed. Use `SDL_VIDEODRIVER=dummy` (or
+`offscreen`), or run under `xvfb-run`. The engine log has a `VID: SDL video driver X, renderer Y`
+line. The `opengl` SDL render driver is only a hint; without GL, SDL falls back to its
+`software` renderer, which does not change the 8-bit frame.
+
 - Weapons: `axe shotgun supershotgun nailgun supernailgun grenadelauncher rocketlauncher lightning`,
   or `1`–`8`, or `sg ssg ng sng gl rl lg`.
 - Other options: `--skill 0-3`, `--fov`, `--width/--height`, `--timeout`.
@@ -123,7 +135,7 @@ JSON fields:
   monsters/secrets counts, skill, time, paused, view leaf and contents, resolution, refdef rect,
   fov, viewsize.
 
-### Console commands (macos/agent.c; not in vanilla Quake)
+### Console commands (sdl/agent.c; not in vanilla Quake)
 
 | Command | Effect |
 |---|---|
@@ -142,9 +154,11 @@ Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <2-8|s
 `showpause 0`, `viewsize 120` (no HUD), `fov`, `r_drawviewmodel 0`, `r_speeds 1`,
 `r_dspeeds 1`, `timedemo demo1`, `screenshot` (writes `id1/quakeNN.pcx`).
 
-You can also drive the engine by hand: `./run.sh -hidden -nosound +map e1m1 +agent_when_ready exec agent/x.cfg`.
-Write the cfg into `id1/agent/`, and end it with `agent_quit`. Always make sure no `quake`
-process is left running (`pkill -f build-macos/quake`).
+You can also drive the engine by hand: `./run.sh -hidden -nosound +map e1m1 +agent_when_ready exec agent_x.cfg`.
+Write the cfg as `id1/agent_x.cfg` (in the gamedir root: with only the shareware `pak0.pak`,
+vanilla `COM_FindFile` refuses any path containing `/`), and end it with `agent_quit`.
+Engine paths are limited to `MAX_OSPATH` (128 chars), so keep `-basedir` short (agentshot
+passes `-basedir .`). Always make sure no `quake` process is left running (`pkill -f 'build-.*/quake'`).
 
 ## Data caveat: the re-release progs.dat
 
@@ -154,9 +168,16 @@ textures are the originals, plus `.lit` files that this engine ignores. But its 
 builtins, so it runs on this engine, with these differences:
 
 - It prints localization keys (`$qc_got_item`, `$map_start_e1`) with `{}`/`{0}` placeholders
-  instead of literal text. These are resolved by `macos/loc.c` using `id1/localization/loc_english.txt`.
+  instead of literal text. These are resolved by `sdl/loc.c` using `id1/localization/loc_english.txt`.
 - It reads and writes the cvars `campaign` and `horde`. These are registered as dummies in `sv_main.c`.
 - Maps contain a `fog` worldspawn key, which gives a harmless "'fog' is not a field" warning.
+
+The freely redistributable **shareware 1.06** `pak0.pak` (episode 1 only, original `progs.dat`
+and `default.cfg` inside, no localization file) also works: `loc.c` then passes strings through
+unchanged. It is what to use for testing where the full data isn't available (e.g. CI or cloud
+machines): download `quake106.zip` (e.g. from ftp.gwdg.de's idstuff mirror), extract
+`ID1/PAK0.PAK` from `resource.1` (an LHA archive; `7z x` or `lha`/`lhasa` can read it) into
+`id1/pak0.pak`. Never commit it either.
 
 For **original QuakeC game logic** (monsters, weapons, items), the 1.06 QuakeC source is not in
 this repo. Treat `id1` gameplay details that come from progs as "re-release", not vanilla.
@@ -166,7 +187,7 @@ this repo. Treat `id1` gameplay details that come from progs as "re-release", no
 
 All in `Quake/WinQuake/`. To see the exact edits, diff against upstream id-Software/Quake commit bf4ac42 (`git log` here starts with the pristine upstream import).
 
-Platform layer (new files in `macos/`, replacing `sys_linux.c`, `vid_x.c`, `snd_linux.c`, `cd_linux.c`):
+Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_linux.c`, `vid_x.c`, `snd_linux.c`, `cd_linux.c`):
 - `sys_sdl.c`: main loop, timers (SDL performance counter), file I/O. Heap defaults to 64 MB
   (original Linux: 8 MB; use `-mem N`). Sleeps 1 ms per frame, except during timedemo.
 - `vid_sdl.c`: 8-bit framebuffer → palette → ARGB texture → SDL renderer. Also input
@@ -189,7 +210,8 @@ Engine edits (64-bit and compiler fixes only):
   (`sv_main.c`) pass strings through `LOC_GetString`. `PF_VarString`'s buffer is 1024 (was 256).
 - `r_main.c:R_RenderView_` always sets `r_time1` (originally only when `r_speeds`, `r_dspeeds`
   or `r_timegraph` was on), so the agent can report render time. It has no visible effect.
-- Built with `-fcommon` because the code relies on tentative definitions shared across files.
+- Built with `-fcommon` because the code relies on tentative definitions shared across files
+  (gcc >= 10 and clang >= 11 default to `-fno-common`).
 
 Data not from id:
 - `config/default.cfg` (installed as `id1/default.cfg`) is hand-written: the re-release pak ships none. It has a classic-style layout

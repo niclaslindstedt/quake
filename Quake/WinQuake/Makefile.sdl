@@ -1,0 +1,63 @@
+# SDL2 build of WinQuake (software renderer) for macOS and Linux (x86_64 / arm64 / aarch64).
+# Output: build-darwin/quake or build-linux/quake.
+#   macOS:          brew install sdl2 sdl2_mixer
+#   Debian/Ubuntu:  apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev
+UNAME_S := $(shell uname -s)
+
+ifeq ($(UNAME_S),Darwin)
+BREW    ?= $(shell brew --prefix 2>/dev/null)
+ifneq ($(BREW),)
+PLAT_CFLAGS  = -I$(BREW)/include
+PLAT_LDFLAGS = -L$(BREW)/lib
+endif
+endif
+# CC defaults to make's built-in "cc" (clang on macOS, gcc or clang on Linux)
+
+PKG_CONFIG ?= pkg-config
+SDL_CFLAGS := $(shell sdl2-config --cflags) $(shell $(PKG_CONFIG) --cflags SDL2_mixer zlib 2>/dev/null)
+SDL_LIBS   := $(shell sdl2-config --libs)
+PKG_LIBS   := $(shell $(PKG_CONFIG) --libs SDL2_mixer zlib 2>/dev/null)
+ifeq ($(strip $(PKG_LIBS)),)
+PKG_LIBS   := -lSDL2_mixer -lz
+endif
+
+CFLAGS  ?= -O2 -g
+# -fcommon: the engine relies on tentative definitions shared across files
+# (gcc >= 10 and clang >= 11 default to -fno-common).
+CFLAGS  += -std=gnu99 -fcommon -fno-strict-aliasing -ffp-contract=off -I. -Isdl $(SDL_CFLAGS) $(PLAT_CFLAGS) \
+           -Wall -Wno-unused -Wno-missing-braces -Wno-parentheses -Wno-dangling-else -Wno-pointer-sign \
+           -Wno-format -Wno-strict-prototypes \
+           -Werror=implicit-function-declaration -Werror=int-conversion -Werror=pointer-to-int-cast \
+           -Werror=int-to-pointer-cast -Werror=return-type -Werror=incompatible-pointer-types
+ifneq ($(shell $(CC) --version 2>/dev/null | grep -c -i clang),0)
+CFLAGS  += -Wno-deprecated-non-prototype
+endif
+LDFLAGS += $(PLAT_LDFLAGS)
+LIBS     = $(SDL_LIBS) $(filter-out -lSDL2,$(PKG_LIBS)) -lm
+
+BUILDDIR = build-$(shell uname -s | tr A-Z a-z)
+
+SRCS = cl_demo.c cl_input.c cl_main.c cl_parse.c cl_tent.c chase.c cmd.c common.c console.c crc.c \
+  cvar.c draw.c d_edge.c d_fill.c d_init.c d_modech.c d_part.c d_polyse.c d_scan.c d_sky.c \
+  d_sprite.c d_surf.c d_vars.c d_zpoint.c host.c host_cmd.c keys.c menu.c mathlib.c model.c \
+  net_dgrm.c net_loop.c net_main.c net_vcr.c net_udp.c net_bsd.c nonintel.c pr_cmds.c pr_edict.c \
+  pr_exec.c r_aclip.c r_alias.c r_bsp.c r_light.c r_draw.c r_efrag.c r_edge.c r_misc.c r_main.c \
+  r_sky.c r_sprite.c r_surf.c r_part.c r_vars.c screen.c sbar.c sv_main.c sv_phys.c sv_move.c \
+  sv_user.c zone.c view.c wad.c world.c snd_dma.c snd_mem.c snd_mix.c \
+  sdl/sys_sdl.c sdl/vid_sdl.c sdl/snd_sdl.c sdl/cd_sdl.c sdl/loc.c sdl/agent.c
+
+OBJS = $(patsubst %.c,$(BUILDDIR)/%.o,$(SRCS))
+
+all: $(BUILDDIR)/quake
+
+$(BUILDDIR)/quake: $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+$(BUILDDIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILDDIR)
+
+.PHONY: all clean

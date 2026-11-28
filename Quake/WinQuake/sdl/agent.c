@@ -1,6 +1,6 @@
 /*
 agent.c -- automation / debug commands for driving the game from scripts
-(macOS port addition, NOT part of id's Quake).
+(SDL port addition, NOT part of id's Quake).
 
 Commands
   setpos x y z [pitch yaw roll]   teleport the local player (needs a local server)

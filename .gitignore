@@ -14,7 +14,7 @@
 *.lmp
 
 # Build output
-Quake/WinQuake/build-macos/
+Quake/WinQuake/build-*/
 *.o
 *.log
 

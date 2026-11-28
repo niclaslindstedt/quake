@@ -1,4 +1,4 @@
-# Quake (id Software GPL release) -- macOS SDL2 build, kept as a vanilla reference.
+# Quake (id Software GPL release) -- SDL2 build for macOS and Linux, kept as a vanilla reference.
 #   make              build the engine
 #   make data         copy game data from your own Quake install (GAMEDIR) into id1/
 #   make run          build (if needed) and start the game
@@ -7,14 +7,14 @@
 # Game data is copyrighted and is never part of this repository.
 
 ENGINE_DIR = Quake/WinQuake
-ENGINE     = $(ENGINE_DIR)/build-macos/quake
+ENGINE     = $(ENGINE_DIR)/build-$(shell uname -s | tr A-Z a-z)/quake
 GAMEDIR   ?= $(HOME)/Games/Quake
 ARGS      ?=
 
 all: $(ENGINE)
 
 $(ENGINE): FORCE
-	$(MAKE) -s -C $(ENGINE_DIR) -f Makefile.macos
+	$(MAKE) -s -C $(ENGINE_DIR) -f Makefile.sdl
 
 id1/default.cfg: config/default.cfg
 	@mkdir -p id1
@@ -35,7 +35,7 @@ run: all id1/default.cfg
 	./run.sh $(ARGS)
 
 clean:
-	$(MAKE) -C $(ENGINE_DIR) -f Makefile.macos clean
+	$(MAKE) -C $(ENGINE_DIR) -f Makefile.sdl clean
 
 FORCE:
 .PHONY: all data run clean FORCE

@@ -37,7 +37,7 @@ static SDL_Window	*sdl_window;
 static SDL_Renderer	*sdl_renderer;
 static SDL_Texture	*sdl_texture;
 static byte			*vid_framebuffer;
-Uint32			vid_palette32[256];	// also used by macos/agent.c
+Uint32			vid_palette32[256];	// also used by sdl/agent.c
 double			vid_present_ms;		// time spent in the last VID_Update
 static qboolean		vid_fullscreen;
 
@@ -173,7 +173,9 @@ void VID_Init (unsigned char *palette)
 
 	SDL_SetHint (SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
 	// only the OpenGL render driver honours vsync off on macOS (metal and
-	// software present at display refresh); Host_FilterTime paces frames at 72
+	// software present at display refresh); Host_FilterTime paces frames at 72.
+	// It is only a hint: where there is no GL (e.g. SDL_VIDEODRIVER=dummy or
+	// offscreen without EGL) SDL_CreateRenderer falls back to another driver.
 	SDL_SetHint (SDL_HINT_RENDER_DRIVER, "opengl");
 	SDL_SetHint (SDL_HINT_RENDER_VSYNC, "0");
 	SDL_SetHint (SDL_HINT_MOUSE_RELATIVE_MODE_WARP, "0");
@@ -188,6 +190,13 @@ void VID_Init (unsigned char *palette)
 		sdl_renderer = SDL_CreateRenderer (sdl_window, -1, 0);
 	if (!sdl_renderer)
 		Sys_Error ("VID: couldn't create renderer: %s", SDL_GetError ());
+
+	{
+		SDL_RendererInfo	info;
+		if (SDL_GetRendererInfo (sdl_renderer, &info) == 0)
+			Con_Printf ("VID: SDL video driver %s, renderer %s\n",
+					SDL_GetCurrentVideoDriver (), info.name);
+	}
 
 	SDL_RenderSetVSync (sdl_renderer, 0);
 	SDL_RenderSetLogicalSize (sdl_renderer, width, height);
@@ -398,7 +407,7 @@ void Sys_SendKeyEvents (void)
 
 		case SDL_KEYDOWN:
 		case SDL_KEYUP:
-			// Alt+Enter / Cmd+Enter toggles fullscreen, Cmd+Q quits
+			// Alt+Enter / Cmd+Enter toggles fullscreen, Cmd+Q (GUI+Q) quits
 			if (ev.type == SDL_KEYDOWN && !ev.key.repeat &&
 				ev.key.keysym.sym == SDLK_RETURN && (ev.key.keysym.mod & (KMOD_ALT | KMOD_GUI)))
 			{

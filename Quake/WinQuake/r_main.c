@@ -956,8 +956,8 @@ void R_RenderView_ (void)
 
 	r_warpbuffer = warpbuffer;
 
-	// macOS port: always timestamp the view so the agent tooling
-	// (macos/agent.c) can report render time; originally only with r_speeds
+	// SDL port: always timestamp the view so the agent tooling
+	// (sdl/agent.c) can report render time; originally only with r_speeds
 	r_time1 = Sys_FloatTime ();
 
 	R_SetupFrame ();
