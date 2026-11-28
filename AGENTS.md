@@ -75,6 +75,8 @@ make run ARGS="+map e1m1"     # pass engine args: -width 800 -height 600 -fullsc
 - `config.cfg` is written to `id1/` on a clean quit (SIGTERM counts as clean, through SDL_QUIT).
   Delete it to get the defaults back. `agent_quit` does not write it.
 - The engine prints `PackFile:` / `FindFile:` lines for every file it loads. That is original behavior.
+- On Linux the console background reads `(Linux Quake 1.30) 1.09` instead of `1.09`: id's own
+  `#ifdef __linux__` in `draw.c:Draw_ConsoleBackground`. Everything else renders identically.
 
 ## Agent tooling
 
