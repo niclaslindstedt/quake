@@ -92,6 +92,8 @@ def parse_args():
             float(a.shot_at)
         except ValueError:
             p.error(f"--shot-at: {a.shot_at!r} is not a number of seconds")
+    if len(a.ents_times) + (a.shot_at is not None) > 31:
+        p.error("at most 31 --ents/--shot-at times in one run (agent_at holds 32, one is the quit)")
     if a.pause and (a.ents_times or a.shot_at is not None):
         p.error("--pause freezes sv.time, so --ents/--shot-at would never fire; drop --pause")
     if a.demo and (a.ents_times or a.shot_at is not None):
@@ -130,7 +132,8 @@ def run(args):
     os.makedirs(os.path.dirname(out), exist_ok=True)
     png, js, log = out + ".png", out + ".json", out + ".log"
     ents_files = {t: f"{out}.ents.{t}.json" for t in args.ents_times}
-    for f in (png, js, *ents_files.values()):
+    shot_state = out + ".shot.json"     # the state of the captured frame (merged into <out>.json)
+    for f in (png, js, shot_state, *ents_files.values()):
         if os.path.exists(f):
             os.remove(f)
     tag = f"{os.getpid()}"
@@ -152,7 +155,9 @@ def run(args):
         write_cfg(f"agent_d{tag}.cfg", [f"agent_capture {png}"])
         cmdline += ["+timedemo", args.demo, "+agent_sleep", "200", "exec", f"agent_d{tag}.cfg"]
     else:
-        setup = []
+        # +mlook: hold the pitch given by --angles (without it the view recentres the pitch
+        # while the player stands on the ground)
+        setup = ["+mlook"]
         if not args.no_god:
             setup.append("god")
         if not args.no_notarget:
@@ -195,14 +200,14 @@ def run(args):
             write_cfg(f"agent_t{i}x{tag}.cfg", [f"agent_ents {ents_files[t]}{filt}"])
             timed.append(f"agent_at {t} exec agent_t{i}x{tag}.cfg")
         if args.shot_at is not None:
-            write_cfg(f"agent_s{tag}.cfg", [f"agent_capture {png}"])
+            write_cfg(f"agent_s{tag}.cfg", [f"agent_capture {png} {shot_state}"])
             timed.append(f"agent_at {args.shot_at} exec agent_s{tag}.cfg")
         if timed:
             write_cfg(f"agent_q{tag}.cfg", timed)
             timed = ["+exec", f"agent_q{tag}.cfg"]
         last = max([float(t) for t in args.ents_times] + ([float(args.shot_at)] if args.shot_at else []), default=None)
 
-        e = [] if args.shot_at is not None else [f"agent_capture {png}"]
+        e = [] if args.shot_at is not None else [f"agent_capture {png} {shot_state}"]
         # quit only after the last timed sample (fires at once if that time has passed)
         e.append(f"agent_at {last} agent_sleep 3 agent_quit" if last is not None else "agent_sleep 3 agent_quit")
         write_cfg(f"agent_e{tag}.cfg", e)
@@ -276,6 +281,14 @@ def run(args):
         result = json.load(f)
     result["screenshot"] = png if os.path.exists(png) else None
     result["log"] = log
+    # "state" describes the screenshot's frame; the state at the end of the bench is kept
+    # as "bench_state"
+    if os.path.exists(shot_state):
+        with open(shot_state) as f:
+            shot = json.load(f)["state"]
+        os.remove(shot_state)
+        result["bench_state"] = result.get("state")
+        result["state"] = shot
     if ents_files:
         result["ents"] = {t: (f if os.path.exists(f) else None) for t, f in ents_files.items()}
     if args.fixed:

@@ -96,12 +96,13 @@ tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mi
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).
 It waits until the map is loaded and the console has retracted, then:
 
-1. enables god and notarget (`--no-god`, `--no-notarget` to skip)
+1. turns on `+mlook` (so the pitch from `--angles` holds; without it the view recentres the
+   pitch while standing), and enables god and notarget (`--no-god`, `--no-notarget` to skip)
 2. gives the weapon and ammo, then selects the weapon
 3. runs `setpos`, then any `--cmd` lines
 4. waits `--settle` frames (default 30)
 5. runs `setpos` again and pauses the world if `--pause` (hides the pause plaque)
-6. measures `--bench` frames (default 60), captures the screenshot, and quits
+6. measures `--bench` frames (default 60), captures the screenshot (or at `--shot-at`), and quits
 
 Outputs: `<out>.png` (native engine resolution, exactly the 8-bit frame through the palette),
 `<out>.ents.<T>.json` for each `--ents` time,
@@ -134,9 +135,14 @@ JSON fields:
   conversion + SDL.
 - `bench.per_frame_avg`: the `r_speeds` counters (`faceclip`, `polys_considered`, `polys_drawn`)
   plus alias models drawn, visible entities, surface-cache builds (`c_surf`), and out-of-surfaces/edges.
-- `state`: map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
-  monsters/secrets counts, skill, time, paused, view leaf and contents, resolution, refdef rect,
-  fov, viewsize.
+- `state`: the player **in the captured frame** (written by `agent_capture` on the frame it saves):
+  map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
+  monsters/secrets counts, skill, time (client), `sv_time` (server game time of that frame),
+  paused, view leaf and contents, resolution, refdef rect, fov, viewsize.
+- `bench_state`: the same fields at the end of the bench (before the screenshot).
+- A `--pos` inside solid does not stick: the game puts the player back where they stood (the
+  spawn on a fresh map), and `state.origin` and the picture both show that place. Compare
+  `state.origin` with `--pos` to tell.
 
 ### Console commands (sdl/agent.c; not in vanilla Quake)
 
@@ -146,7 +152,7 @@ JSON fields:
 | `getpos` | Print the current position as a `setpos ...` line. |
 | `agent_when_ready <cmds>` | Run `<cmds>` once the client is fully signed on, the console has retracted, and `agent_settle` (default 10) frames have passed. |
 | `agent_sleep <frames> <cmds>` | Run `<cmds>` after N presented frames. Quote multiple commands: `agent_sleep 10 "god; impulse 7"`. |
-| `agent_capture <file.png>` | Write the next finished frame as a PNG at native resolution. |
+| `agent_capture <file.png> [state.json]` | Write the next finished frame as a PNG at native resolution; with a second path, also write the state JSON (`{"state": {...}}`) of that same frame. |
 | `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
 | `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
 | `agent_quit` | Exit immediately: no quit menu, no `config.cfg` write. |
@@ -175,14 +181,16 @@ tools/agentshot.py --map e1m3 --skill 1 --fixed --ents 0,3 --ents-filter monster
 - `--pause` freezes `sv.time`, so it is refused together with `--ents`/`--shot-at`.
 - god and notarget are still on by default (`--no-god`, `--no-notarget`); they are applied when
   the client is ready, after the player has entered.
-- The JSON at `--ents 0` is the first frame after loading, before the player has entered.
+- The JSON at `--ents 0` (or `1.2`) is the first frame after loading, before the player has entered.
+- At most 31 `--ents`/`--shot-at` times in one run.
 
 **Times.** `sv.time` is **1.2** when a map has loaded (measured: the first sample on e1m3 and
 e2m2 reads `1.2000000000000002`; the server starts at 1.0 and runs two 0.1 s frames while
-spawning). With `--fixed` every frame then adds 0.0138889, so sample times land on
-1.2 + k/72 (asking for 3 gives `3.008334720693529`, the first frame at or after 3). The player
-enters about 9 frames later (sv.time ≈ 1.325 on e1m3). Use the `time` in each file, not the
-time asked for.
+spawning). The next server frame is **1.3** (it also steps 0.1 s). With `--fixed` every frame
+after that adds 0.0138889, so sample times land on 1.3 + k/72 (asking for 3 gives
+`3.008334720693529`, the first frame at or after 3). The player is in the world from sv.time
+1.3278 on e1m3 (two frames after 1.3). Use the `time` in each file, not the time asked for.
+`agent_at` reads its time as a double, so `agent_at 1.2` fires on the 1.2 frame.
 
 `agent_ents` JSON (floats printed with 9 significant digits, so they round-trip; NaN/inf as `null`):
 

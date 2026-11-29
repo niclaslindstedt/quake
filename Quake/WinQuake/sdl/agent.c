@@ -8,7 +8,9 @@ Commands
   agent_when_ready <cmds>         run <cmds> once fully in game, console retracted,
                                   + agent_settle frames
   agent_sleep <frames> <cmds>     run <cmds> after <frames> presented frames
-  agent_capture <file.png>        save the next frame (native resolution, PNG)
+  agent_capture <file.png> [state.json]
+                                  save the next frame (native resolution, PNG),
+                                  and the state JSON of that same frame
   agent_bench <frames> <file>     measure frames, write JSON stats (+ state)
   agent_info [file]               print / write JSON with current state
   agent_quit                      exit immediately (no config.cfg write, no menu)
@@ -67,6 +69,7 @@ static timed_t		timed[MAX_TIMED];
 static int			numtimed;
 
 static char		capture_path[MAX_OSPATH];
+static char		capture_state[MAX_OSPATH];	// "" = no state file
 static qboolean	capture_requested;
 
 typedef struct
@@ -236,6 +239,10 @@ static void Agent_WriteState (FILE *f)
 	fprintf (f, "    \"secrets\": [%d, %d],\n", cl.stats[STAT_SECRETS], cl.stats[STAT_TOTALSECRETS]);
 	fprintf (f, "    \"skill\": %d,\n", (int)skill.value);
 	fprintf (f, "    \"time\": %.3f,\n", cl.time);
+	if (sv.active)
+		fprintf (f, "    \"sv_time\": %.17g,\n", sv.time);
+	else
+		fprintf (f, "    \"sv_time\": null,\n");
 	fprintf (f, "    \"paused\": %s,\n", cl.paused ? "true" : "false");
 	fprintf (f, "    \"view_leaf\": %d,\n", leafnum);
 	fprintf (f, "    \"view_contents\": %d,\n", contents);
@@ -404,8 +411,19 @@ static void Agent_Capture_f (void)
 		Con_Printf ("usage: agent_capture <file.png>\n");
 		return;
 	}
-	Q_strncpy (capture_path, Agent_ArgsAfter (0), sizeof(capture_path) - 1);
+	if (Cmd_Argc () >= 3)
+	{
+		// agent_capture <file.png> <state.json>
+		Q_strncpy (capture_path, Cmd_Argv (1), sizeof(capture_path) - 1);
+		Q_strncpy (capture_state, Cmd_Argv (2), sizeof(capture_state) - 1);
+	}
+	else
+	{
+		Q_strncpy (capture_path, Agent_ArgsAfter (0), sizeof(capture_path) - 1);
+		capture_state[0] = 0;
+	}
 	capture_path[sizeof(capture_path) - 1] = 0;
+	capture_state[sizeof(capture_state) - 1] = 0;
 	capture_requested = true;
 }
 
@@ -463,7 +481,7 @@ static void Agent_At_f (void)
 		Con_Printf ("agent_at: too many pending commands (max %d)\n", MAX_TIMED);
 		return;
 	}
-	timed[numtimed].time = Q_atof (Cmd_Argv (1));
+	timed[numtimed].time = atof (Cmd_Argv (1));	// a double: Q_atof rounds to a float
 	Q_strncpy (timed[numtimed].text, Agent_ArgsAfter (1), sizeof(timed[0].text) - 1);
 	timed[numtimed].text[sizeof(timed[0].text) - 1] = 0;
 	numtimed++;
@@ -681,6 +699,20 @@ void Agent_Frame (void)
 			Con_Printf ("agent_capture: wrote %s (%dx%d)\n", capture_path, vid.width, vid.height);
 		else
 			Con_Printf ("agent_capture: failed to write %s\n", capture_path);
+		if (capture_state[0])
+		{
+			// the state of the frame just captured
+			FILE *f = fopen (capture_state, "w");
+			if (f)
+			{
+				fprintf (f, "{\n");
+				Agent_WriteState (f);
+				fprintf (f, "\n}\n");
+				fclose (f);
+			}
+			else
+				Con_Printf ("agent_capture: can't write %s\n", capture_state);
+		}
 	}
 
 	// commands waiting for a server time
