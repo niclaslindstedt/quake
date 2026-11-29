@@ -12,6 +12,10 @@ Commands
   agent_bench <frames> <file>     measure frames, write JSON stats (+ state)
   agent_info [file]               print / write JSON with current state
   agent_quit                      exit immediately (no config.cfg write, no menu)
+  agent_ents <file> [prefix]      write every live server edict (classname prefix
+                                  filter optional) as JSON
+  agent_at <seconds> <cmds>       run <cmds> once the server's game time (sv.time)
+                                  reaches <seconds>
 
 Quote multi-command text: agent_sleep 10 "god; impulse 7"
 
@@ -50,6 +54,17 @@ typedef struct
 
 static pending_t	pending[MAX_PENDING];
 static int			numpending;
+
+#define MAX_TIMED	32
+
+typedef struct
+{
+	double	time;			// server time (sv.time) to fire at
+	char	text[1024];
+} timed_t;
+
+static timed_t		timed[MAX_TIMED];
+static int			numtimed;
 
 static char		capture_path[MAX_OSPATH];
 static qboolean	capture_requested;
@@ -436,6 +451,118 @@ static void Agent_Info_f (void)
 	Agent_GetPos_f ();
 }
 
+static void Agent_At_f (void)
+{
+	if (Cmd_Argc () < 3)
+	{
+		Con_Printf ("usage: agent_at <seconds> <commands>  (server time, sv.time)\n");
+		return;
+	}
+	if (numtimed == MAX_TIMED)
+	{
+		Con_Printf ("agent_at: too many pending commands (max %d)\n", MAX_TIMED);
+		return;
+	}
+	timed[numtimed].time = Q_atof (Cmd_Argv (1));
+	Q_strncpy (timed[numtimed].text, Agent_ArgsAfter (1), sizeof(timed[0].text) - 1);
+	timed[numtimed].text[sizeof(timed[0].text) - 1] = 0;
+	numtimed++;
+}
+
+// a float as JSON: %.9g round-trips a 32-bit float; NaN/inf become null
+static void Agent_JSONFloat (FILE *f, double v)
+{
+	if (v != v || v > 1e300 || v < -1e300)
+		fputs ("null", f);
+	else
+		fprintf (f, "%.9g", v);
+}
+
+static void Agent_JSONVec (FILE *f, float *v)
+{
+	fputc ('[', f);
+	Agent_JSONFloat (f, v[0]); fputs (", ", f);
+	Agent_JSONFloat (f, v[1]); fputs (", ", f);
+	Agent_JSONFloat (f, v[2]);
+	fputc (']', f);
+}
+
+static void Agent_Ents_f (void)
+{
+	FILE	*f;
+	char	path[MAX_OSPATH], *prefix = NULL, *cn;
+	int		i, n = 0, plen = 0, flags;
+	edict_t	*ent;
+
+	if (Cmd_Argc () < 2)
+	{
+		Con_Printf ("usage: agent_ents <file.json> [classname-prefix]\n");
+		return;
+	}
+	if (!sv.active)
+	{
+		Con_Printf ("agent_ents: no local server\n");
+		return;
+	}
+	Q_strncpy (path, Cmd_Argv (1), sizeof(path) - 1);
+	path[sizeof(path) - 1] = 0;
+	if (Cmd_Argc () >= 3)
+	{
+		prefix = Cmd_Argv (2);
+		plen = strlen (prefix);
+	}
+	f = fopen (path, "w");
+	if (!f)
+	{
+		Con_Printf ("agent_ents: can't write %s\n", path);
+		return;
+	}
+	fprintf (f, "{\n  \"map\": ");
+	Agent_WriteJSONString (f, sv.name);
+	fprintf (f, ",\n  \"skill\": %d,\n  \"time\": %.17g,\n  \"filter\": ", (int)skill.value, sv.time);
+	Agent_WriteJSONString (f, prefix ? prefix : "");
+	fprintf (f, ",\n  \"entities\": [");
+	for (i = 0 ; i < sv.num_edicts ; i++)
+	{
+		int ground, enemy;
+
+		ent = EDICT_NUM (i);
+		if (ent->free)
+			continue;
+		cn = PR_GetString (ent->v.classname);
+		if (prefix && Q_strncmp (cn, prefix, plen))
+			continue;
+		flags = (int)ent->v.flags;
+		ground = (flags & FL_ONGROUND) ? NUM_FOR_EDICT (PROG_TO_EDICT (ent->v.groundentity)) : -1;
+		enemy = ent->v.enemy ? NUM_FOR_EDICT (PROG_TO_EDICT (ent->v.enemy)) : -1;
+		fprintf (f, "%s\n    {\"num\": %d, \"classname\": ", n ? "," : "", i);
+		Agent_WriteJSONString (f, cn);
+		fputs (", \"targetname\": ", f);
+		Agent_WriteJSONString (f, PR_GetString (ent->v.targetname));
+		fputs (", \"target\": ", f);
+		Agent_WriteJSONString (f, PR_GetString (ent->v.target));
+		fputs (", \"model\": ", f);
+		Agent_WriteJSONString (f, PR_GetString (ent->v.model));
+		fputs (",\n     \"origin\": ", f);   Agent_JSONVec (f, ent->v.origin);
+		fputs (", \"angles\": ", f);   Agent_JSONVec (f, ent->v.angles);
+		fputs (",\n     \"mins\": ", f);   Agent_JSONVec (f, ent->v.mins);
+		fputs (", \"maxs\": ", f);     Agent_JSONVec (f, ent->v.maxs);
+		fputs (", \"velocity\": ", f); Agent_JSONVec (f, ent->v.velocity);
+		fputs (",\n     \"health\": ", f); Agent_JSONFloat (f, ent->v.health);
+		fprintf (f, ", \"takedamage\": %d, \"deadflag\": %d, \"movetype\": %d, \"solid\": %d",
+			(int)ent->v.takedamage, (int)ent->v.deadflag, (int)ent->v.movetype, (int)ent->v.solid);
+		fprintf (f, ", \"flags\": %d, \"onground\": %s, \"groundentity\": %d, \"waterlevel\": %d",
+			flags, (flags & FL_ONGROUND) ? "true" : "false", ground, (int)ent->v.waterlevel);
+		fputs (",\n     \"frame\": ", f); Agent_JSONFloat (f, ent->v.frame);
+		fputs (", \"nextthink\": ", f); Agent_JSONFloat (f, ent->v.nextthink);
+		fprintf (f, ", \"enemy\": %d, \"spawnflags\": %d}", enemy, (int)ent->v.spawnflags);
+		n++;
+	}
+	fprintf (f, "%s]\n}\n", n ? "\n  " : "");
+	fclose (f);
+	Con_Printf ("agent_ents: %d entities -> %s\n", n, path);
+}
+
 static void Agent_Quit_f (void)
 {
 	fflush (stdout);
@@ -556,6 +683,20 @@ void Agent_Frame (void)
 			Con_Printf ("agent_capture: failed to write %s\n", capture_path);
 	}
 
+	// commands waiting for a server time
+	for (i = 0 ; i < numtimed ; )
+	{
+		if (sv.active && sv.time >= timed[i].time)
+		{
+			Cbuf_AddText (timed[i].text);
+			Cbuf_AddText ("\n");
+			memmove (&timed[i], &timed[i+1], (numtimed - i - 1) * sizeof(timed[0]));	// keep queue order
+			numtimed--;
+			continue;
+		}
+		i++;
+	}
+
 	// delayed commands
 	for (i = 0 ; i < numpending ; )
 	{
@@ -592,4 +733,6 @@ void Agent_Init (void)
 	Cmd_AddCommand ("agent_bench", Agent_Bench_f);
 	Cmd_AddCommand ("agent_info", Agent_Info_f);
 	Cmd_AddCommand ("agent_quit", Agent_Quit_f);
+	Cmd_AddCommand ("agent_ents", Agent_Ents_f);
+	Cmd_AddCommand ("agent_at", Agent_At_f);
 }
