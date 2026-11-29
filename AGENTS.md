@@ -96,14 +96,16 @@ tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mi
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).
 It waits until the map is loaded and the console has retracted, then:
 
-1. enables god and notarget (`--no-god`, `--no-notarget` to skip)
+1. turns on `+mlook` (so the pitch from `--angles` holds; without it the view recentres the
+   pitch while standing), and enables god and notarget (`--no-god`, `--no-notarget` to skip)
 2. gives the weapon and ammo, then selects the weapon
 3. runs `setpos`, then any `--cmd` lines
 4. waits `--settle` frames (default 30)
 5. runs `setpos` again and pauses the world if `--pause` (hides the pause plaque)
-6. measures `--bench` frames (default 60), captures the screenshot, and quits
+6. measures `--bench` frames (default 60), captures the screenshot (or at `--shot-at`), and quits
 
 Outputs: `<out>.png` (native engine resolution, exactly the 8-bit frame through the palette),
+`<out>.ents.<T>.json` for each `--ents` time,
 `<out>.json` and `<out>.log` (engine stdout). The JSON is also printed to stdout. Exit code 0 means
 success. A run takes about 2–3 s.
 Engine errors (unknown map or demo, `Host_Error`, `Sys_Error`) make the run fail in about a second.
@@ -133,9 +135,14 @@ JSON fields:
   conversion + SDL.
 - `bench.per_frame_avg`: the `r_speeds` counters (`faceclip`, `polys_considered`, `polys_drawn`)
   plus alias models drawn, visible entities, surface-cache builds (`c_surf`), and out-of-surfaces/edges.
-- `state`: map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
-  monsters/secrets counts, skill, time, paused, view leaf and contents, resolution, refdef rect,
-  fov, viewsize.
+- `state`: the player **in the captured frame** (written by `agent_capture` on the frame it saves):
+  map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
+  monsters/secrets counts, skill, time (client), `sv_time` (server game time of that frame),
+  paused, view leaf and contents, resolution, refdef rect, fov, viewsize.
+- `bench_state`: the same fields at the end of the bench (before the screenshot).
+- A `--pos` inside solid does not stick: the game puts the player back where they stood (the
+  spawn on a fresh map), and `state.origin` and the picture both show that place. Compare
+  `state.origin` with `--pos` to tell.
 
 ### Console commands (sdl/agent.c; not in vanilla Quake)
 
@@ -145,11 +152,66 @@ JSON fields:
 | `getpos` | Print the current position as a `setpos ...` line. |
 | `agent_when_ready <cmds>` | Run `<cmds>` once the client is fully signed on, the console has retracted, and `agent_settle` (default 10) frames have passed. |
 | `agent_sleep <frames> <cmds>` | Run `<cmds>` after N presented frames. Quote multiple commands: `agent_sleep 10 "god; impulse 7"`. |
-| `agent_capture <file.png>` | Write the next finished frame as a PNG at native resolution. |
+| `agent_capture <file.png> [state.json]` | Write the next finished frame as a PNG at native resolution; with a second path, also write the state JSON (`{"state": {...}}`) of that same frame. |
 | `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
 | `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
 | `agent_quit` | Exit immediately: no quit menu, no `config.cfg` write. |
+| `agent_ents <file.json> [classname-prefix]` | Write every live server entity (only those whose classname starts with the prefix, e.g. `monster_`, when given) as JSON (fields below) and print `agent_ents: N entities -> file`. Needs a local server. |
+| `agent_at <seconds> <cmds>` | Run `<cmds>` once the **server's** game time (`sv.time`, the QuakeC `time`) is at least `<seconds>`: checked once per presented frame, so it fires on the first frame at or after that time. Up to 32 pending, fired in the order queued; a time already passed fires on the next frame. Waits while no server runs; not cleared by a map change. Quote multiple commands. |
 | `-hidden` (command-line option) | Create the window hidden; rendering and capture still work. |
+| `-agentstep` (command-line option) | Every main-loop pass is one accepted host frame on a fake 1/72 s clock, run as fast as the machine allows. With `host_framerate 0.0138889` a run repeats bit for bit (see below). |
+
+#### Entities at a game time (`agent_ents`, `agent_at`, `--ents`, `--shot-at`, `--fixed`)
+
+```
+tools/agentshot.py --map e1m3 --skill 1 --fixed --ents 0,3 --ents-filter monster_ --shot-at 3 --out /tmp/q1/e1m3
+```
+
+- `--ents T[,T...]`: server times in seconds. At each, `agent_ents` writes `<out>.ents.<T>.json`
+  (`<T>` exactly as given). `--ents-filter PREFIX` limits them to classnames starting with
+  PREFIX (default: all). The paths are in the result JSON under `ents`.
+- `--shot-at T`: take the screenshot on the frame drawn right after server time T instead of after
+  `--settle`/`--bench`. The run quits only after the last `--ents`/`--shot-at` time.
+- `--fixed`: passes `-agentstep` and sets `host_framerate 0.0138889` (1/72 s per server frame) before
+  the map loads. Without it the step follows the wall clock, and the number of times the
+  main loop calls the host between two accepted frames (each call draws one random number,
+  vanilla `host.c:_Host_Frame`) changes the monsters' random choices, so runs differ. With it,
+  the entity files and the screenshot repeat byte for byte (checked on e1m3 and e2m2, two runs
+  each). It runs faster than real time, so the `bench` fps numbers mean nothing in this mode.
+- `--pause` freezes `sv.time`, so it is refused together with `--ents`/`--shot-at`.
+- god and notarget are still on by default (`--no-god`, `--no-notarget`); they are applied when
+  the client is ready, after the player has entered.
+- The JSON at `--ents 0` (or `1.2`) is the first frame after loading, before the player has entered.
+- At most 31 `--ents`/`--shot-at` times in one run.
+
+**Times.** `sv.time` is **1.2** when a map has loaded (measured: the first sample on e1m3 and
+e2m2 reads `1.2000000000000002`; the server starts at 1.0 and runs two 0.1 s frames while
+spawning). The next server frame is **1.3** (it also steps 0.1 s). With `--fixed` every frame
+after that adds 0.0138889, so sample times land on 1.3 + k/72 (asking for 3 gives
+`3.008334720693529`, the first frame at or after 3). The player is in the world from sv.time
+1.3278 on e1m3 (two frames after 1.3). Use the `time` in each file, not the time asked for.
+`agent_at` reads its time as a double, so `agent_at 1.2` fires on the 1.2 frame.
+
+`agent_ents` JSON (floats printed with 9 significant digits, so they round-trip; NaN/inf as `null`):
+
+```
+{"map": "e1m3", "skill": 1, "time": 1.2000000000000002, "filter": "monster_",
+ "entities": [{"num": 54, "classname": "monster_zombie", "targetname": "t79", "target": "",
+   "model": "progs/zombie.mdl", "origin": [40, -468, -359.96875], "angles": [0, 90, 0],
+   "mins": [-16, -16, -24], "maxs": [16, 16, 40], "velocity": [0, 0, -80], "health": 60,
+   "takedamage": 2, "deadflag": 0, "movetype": 4, "solid": 3, "flags": 544, "onground": true,
+   "groundentity": 0, "waterlevel": 1, "frame": 0, "nextthink": 1.34089792, "enemy": -1,
+   "spawnflags": 256}, ...]}
+```
+
+- `time` is `sv.time` (double, 17 digits). `skill` is the `skill` cvar. `map` is the server's map name.
+- `num` is the entity number; free entities are skipped. Strings that are unset are `""`.
+- `origin`, `angles`, `mins`, `maxs` (relative to origin), `velocity`, `health`, `frame`,
+  `nextthink` are the entity's fields as the game holds them.
+- `takedamage`, `deadflag`, `movetype`, `solid`, `flags`, `waterlevel`, `spawnflags` are the
+  integer values of those fields. `onground` is the FL_ONGROUND bit (512) of `flags`.
+- `groundentity` is the number of the entity it stands on (0 = the world) when `onground`,
+  else -1. `enemy` is the enemy's entity number, or -1 when none (the world).
 
 Vanilla commands that are useful here: `god`, `notarget`, `noclip`, `give <2-8|s|n|r|c|h> [n]`,
 `impulse <n>` (weapon select, 9 = all weapons), `map`, `skill`, `pause` (needs `pausable 1`),
@@ -199,6 +261,11 @@ Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_l
 - `loc.c`: re-release string localization (not original).
 - `agent.c`: automation commands (`setpos`, `agent_*`) and a PNG writer. These are debug aids,
   not original. `vid_sdl.c` calls `Agent_Frame` once per presented frame and supports `-hidden`.
+- `agent.c`: `agent_ents` (entity dump as JSON) and `agent_at` (commands at a server time). They
+  only read the server's state; game behaviour is unchanged.
+- `sys_sdl.c`: `-agentstep` (opt-in, for repeatable agent runs) calls `Host_Frame` once per
+  loop pass with a fake time of 1/72 s + 1e-6, with no sleep, so no call is rejected by the 72 fps
+  cap. Without the option the loop is unchanged.
 - x86 assembly is not used (`id386` = 0). The C fallbacks are id's own.
 
 Engine edits (64-bit and compiler fixes only):

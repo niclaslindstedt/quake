@@ -279,6 +279,7 @@ int main (int c, char **v)
 	extern int vcrFile;
 	extern int recording;
 	int j;
+	qboolean	agentstep;
 
 	signal(SIGFPE, SIG_IGN);
 
@@ -317,9 +318,22 @@ int main (int c, char **v)
 
 	Sys_Init();
 
+	// -agentstep (agent tooling, not original): every pass of this loop is one
+	// accepted host frame on a fake clock (1/72 s plus a margin, so Host_FilterTime
+	// never rejects a call). The wall clock then no longer decides how many times
+	// Host_Frame runs between two accepted frames, which makes a run repeat; it
+	// runs as fast as the machine allows. Combine with host_framerate 0.0138889.
+	agentstep = COM_CheckParm("-agentstep") != 0;
+
 	oldtime = Sys_FloatTime () - 0.1;
 	while (1)
 	{
+		if (agentstep)
+		{
+			Host_Frame (1.0/72.0 + 1e-6);
+			continue;
+		}
+
 // find time spent rendering last frame
 		newtime = Sys_FloatTime ();
 		time = newtime - oldtime;

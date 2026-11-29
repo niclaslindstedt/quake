@@ -8,6 +8,7 @@ Examples
       --pause --bench 120 --out /tmp/shot
   tools/agentshot.py --map start --pos 0 0 0 --cmd "r_drawviewmodel 0" --nohud --out /tmp/x
   tools/agentshot.py --demo demo1 --out /tmp/demo1      # timedemo benchmark
+  tools/agentshot.py --map e1m3 --fixed --ents 0,3 --ents-filter monster_ --shot-at 3 --out /tmp/e1m3
 
 Outputs <out>.png (native engine resolution), <out>.json (bench + state), <out>.log
 (engine stdout). Prints the JSON to stdout. Exit status 0 on success.
@@ -68,10 +69,35 @@ def parse_args():
     p.add_argument("--show", action="store_true", help="show the window (default: hidden)")
     p.add_argument("--sound", action="store_true", help="enable sound/music (default: off)")
     p.add_argument("--timeout", type=float, default=90)
+    p.add_argument("--ents", help="server times T[,T...] (sv.time, seconds): write <out>.ents.<T>.json "
+                                  "with agent_ents at each; the map starts at sv.time 1.2")
+    p.add_argument("--ents-filter", default="", help="classname prefix for --ents, e.g. monster_ (default: all)")
+    p.add_argument("--shot-at", metavar="T", help="take the screenshot at server time T instead of after --settle")
+    p.add_argument("--fixed", action="store_true",
+                   help="fixed step: -agentstep and host_framerate 0.0138889 (1/72 s per frame), so runs "
+                        "repeat; runs faster than real time, so bench fps numbers are meaningless")
     p.add_argument("--out", required=True, help="output path without extension")
     a = p.parse_args()
     if not a.map and not a.demo:
         p.error("--map or --demo is required")
+    a.ents_times = []
+    for t in (a.ents.split(",") if a.ents else []):
+        try:
+            float(t)
+        except ValueError:
+            p.error(f"--ents: {t!r} is not a number of seconds")
+        a.ents_times.append(t.strip())
+    if a.shot_at is not None:
+        try:
+            float(a.shot_at)
+        except ValueError:
+            p.error(f"--shot-at: {a.shot_at!r} is not a number of seconds")
+    if len(a.ents_times) + (a.shot_at is not None) > 31:
+        p.error("at most 31 --ents/--shot-at times in one run (agent_at holds 32, one is the quit)")
+    if a.pause and (a.ents_times or a.shot_at is not None):
+        p.error("--pause freezes sv.time, so --ents/--shot-at would never fire; drop --pause")
+    if a.demo and (a.ents_times or a.shot_at is not None):
+        p.error("--ents/--shot-at need --map (a local server)")
     return a
 
 
@@ -105,7 +131,9 @@ def run(args):
     out = os.path.abspath(args.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     png, js, log = out + ".png", out + ".json", out + ".log"
-    for f in (png, js):
+    ents_files = {t: f"{out}.ents.{t}.json" for t in args.ents_times}
+    shot_state = out + ".shot.json"     # the state of the captured frame (merged into <out>.json)
+    for f in (png, js, shot_state, *ents_files.values()):
         if os.path.exists(f):
             os.remove(f)
     tag = f"{os.getpid()}"
@@ -118,13 +146,18 @@ def run(args):
         cmdline += ["-hidden"]
     if not args.sound:
         cmdline += ["-nosound", "-nocdaudio"]
+    if args.fixed:
+        # -agentstep: one accepted host frame per main-loop pass on a fake 1/72 s clock
+        cmdline += ["-agentstep", "+host_framerate", "0.0138889"]
 
     if args.demo:
         # timedemo: engine prints "N frames S seconds F fps"; capture a frame half way
         write_cfg(f"agent_d{tag}.cfg", [f"agent_capture {png}"])
         cmdline += ["+timedemo", args.demo, "+agent_sleep", "200", "exec", f"agent_d{tag}.cfg"]
     else:
-        setup = []
+        # +mlook: hold the pitch given by --angles (without it the view recentres the pitch
+        # while the player stands on the ground)
+        setup = ["+mlook"]
         if not args.no_god:
             setup.append("god")
         if not args.no_notarget:
@@ -159,10 +192,31 @@ def run(args):
             f"agent_bench {args.bench} {js}",
             f"agent_sleep {args.bench + 2} exec agent_e{tag}.cfg",
         ])
-        write_cfg(f"agent_e{tag}.cfg", [f"agent_capture {png}", "agent_sleep 3 agent_quit"])
+        # timed samples, fired by server time (agent_at). One cfg run right after the map command:
+        # the engine keeps only 50 command-line arguments (MAX_NUM_ARGVS)
+        timed = []
+        for i, t in enumerate(args.ents_times):
+            filt = f" {args.ents_filter}" if args.ents_filter else ""
+            write_cfg(f"agent_t{i}x{tag}.cfg", [f"agent_ents {ents_files[t]}{filt}"])
+            timed.append(f"agent_at {t} exec agent_t{i}x{tag}.cfg")
+        if args.shot_at is not None:
+            write_cfg(f"agent_s{tag}.cfg", [f"agent_capture {png} {shot_state}"])
+            timed.append(f"agent_at {args.shot_at} exec agent_s{tag}.cfg")
+        if timed:
+            write_cfg(f"agent_q{tag}.cfg", timed)
+            timed = ["+exec", f"agent_q{tag}.cfg"]
+        last = max([float(t) for t in args.ents_times] + ([float(args.shot_at)] if args.shot_at else []), default=None)
 
-        cmdline += ["+scr_conspeed", "100000", "+con_notifytime", "0", "+skill", str(args.skill), "+map", args.map,
-                    "+agent_when_ready", "exec", f"agent_a{tag}.cfg"]
+        e = [] if args.shot_at is not None else [f"agent_capture {png} {shot_state}"]
+        # quit only after the last timed sample (fires at once if that time has passed)
+        e.append(f"agent_at {last} agent_sleep 3 agent_quit" if last is not None else "agent_sleep 3 agent_quit")
+        write_cfg(f"agent_e{tag}.cfg", e)
+
+        # con_notifytime -1 hides every notify line, also ones printed in the frame being captured
+        # (a negative value can't go on the command line: "-1" would read as an option)
+        write_cfg(f"agent_p{tag}.cfg", ["con_notifytime -1"])
+        cmdline += ["+scr_conspeed", "100000", "+exec", f"agent_p{tag}.cfg", "+skill", str(args.skill), "+map", args.map,
+                    *timed, "+agent_when_ready", "exec", f"agent_a{tag}.cfg"]
 
     start = time.time()
     demo_re = re.compile(r"(\d+) frames\s+([\d.]+) seconds\s+([\d.]+) fps")
@@ -227,9 +281,23 @@ def run(args):
         result = json.load(f)
     result["screenshot"] = png if os.path.exists(png) else None
     result["log"] = log
+    # "state" describes the screenshot's frame; the state at the end of the bench is kept
+    # as "bench_state"
+    if os.path.exists(shot_state):
+        with open(shot_state) as f:
+            shot = json.load(f)["state"]
+        os.remove(shot_state)
+        result["bench_state"] = result.get("state")
+        result["state"] = shot
+    if ents_files:
+        result["ents"] = {t: (f if os.path.exists(f) else None) for t, f in ents_files.items()}
+    if args.fixed:
+        result["fixed_step"] = 0.0138889
     with open(js, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
+    if ents_files and None in result["ents"].values():
+        return 1
     return 0 if result["screenshot"] else 1
 
 
