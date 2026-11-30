@@ -17,7 +17,7 @@ macOS (Homebrew):
 
 Debian / Ubuntu:
 
-    sudo apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev
+    sudo apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev libgl1-mesa-dev libglu1-mesa-dev
 
 ## Game data (not included)
 

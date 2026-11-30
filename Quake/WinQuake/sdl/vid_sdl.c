@@ -20,7 +20,9 @@ See the GNU General Public License for more details.
 #include <SDL.h>
 
 #include "quakedef.h"
+#ifndef GLQUAKE
 #include "d_local.h"
+#endif
 
 void Agent_Init (void);
 void Agent_Frame (void);
@@ -28,18 +30,6 @@ void Agent_Frame (void);
 viddef_t	vid;				// global video state
 unsigned short	d_8to16table[256];
 unsigned	d_8to24table[256];
-
-int		vid_surfcachesize;
-void	*vid_surfcache;
-static int	vid_highhunkmark;
-
-static SDL_Window	*sdl_window;
-static SDL_Renderer	*sdl_renderer;
-static SDL_Texture	*sdl_texture;
-static byte			*vid_framebuffer;
-Uint32			vid_palette32[256];	// also used by sdl/agent.c
-double			vid_present_ms;		// time spent in the last VID_Update
-static qboolean		vid_fullscreen;
 
 cvar_t	_windowed_mouse = {"_windowed_mouse","1", true};
 cvar_t	m_filter = {"m_filter","0", true};
@@ -50,6 +40,292 @@ static float	old_mouse_x, old_mouse_y;
 static qboolean	mouse_avail;
 static qboolean	mouse_grabbed;
 static qboolean	window_focused = true;
+
+#ifdef GLQUAKE
+/*
+=============================================================================
+
+GLQUAKE VIDEO (tool build, not in vanilla: replaces gl_vidnt.c / gl_vidlinuxglx.c)
+
+An SDL2 window with an OpenGL 1.x (compatibility) context, so the agent tools can stage the GL
+renderer beside the software one. Everything the renderer sees is as the Windows driver set it
+up (gl_vidnt.c): the palette, the 0.7 gamma applied to it (-gamma overrides), GL_Init's state.
+
+=============================================================================
+*/
+
+static SDL_Window	*sdl_window;
+static SDL_GLContext	sdl_glcontext;
+static qboolean		vid_fullscreen;
+Uint32			vid_palette32[256];	// unused by GL; sdl/agent.c links it
+double			vid_present_ms;
+
+unsigned char	d_15to8table[65536];
+
+int		texture_mode = GL_LINEAR;
+int		texture_extension_number = 1;
+float		gldepthmin, gldepthmax;
+cvar_t	gl_ztrick = {"gl_ztrick","1"};
+
+const char *gl_vendor;
+const char *gl_renderer;
+const char *gl_version;
+const char *gl_extensions;
+
+void (*qglColorTableEXT) (int, int, int, int, int, const void*);
+void (*qgl3DfxSetPaletteEXT) (GLuint *);
+
+static float vid_gamma = 1.0;
+static int scr_width, scr_height;
+
+qboolean is8bit = false;
+qboolean isPermedia = false;
+qboolean gl_mtexable = false;
+
+static int VID_ParmValue (char *parm, int def)
+{
+	int i = COM_CheckParm (parm);
+	if (i && i + 1 < com_argc)
+		return Q_atoi (com_argv[i+1]);
+	return def;
+}
+
+void VID_ShiftPalette (unsigned char *p)
+{
+}
+
+// gl_vidnt.c:VID_SetPalette
+void VID_SetPalette (unsigned char *palette)
+{
+	byte	*pal;
+	unsigned r,g,b;
+	unsigned v;
+	int     r1,g1,b1;
+	int		k;
+	unsigned short i;
+	unsigned	*table;
+	int dist, bestdist;
+
+	pal = palette;
+	table = d_8to24table;
+	for (i=0 ; i<256 ; i++)
+	{
+		r = pal[0];
+		g = pal[1];
+		b = pal[2];
+		pal += 3;
+		v = (255<<24) + (r<<0) + (g<<8) + (b<<16);
+		*table++ = v;
+	}
+	d_8to24table[255] &= 0xffffff;	// 255 is transparent
+
+	for (i=0; i < (1<<15); i++) {
+		r = ((i & 0x1F) << 3)+4;
+		g = ((i & 0x03E0) >> 2)+4;
+		b = ((i & 0x7C00) >> 7)+4;
+		pal = (unsigned char *)d_8to24table;
+		for (v=0,k=0,bestdist=10000*10000; v<256; v++,pal+=4) {
+			r1 = (int)r - (int)pal[0];
+			g1 = (int)g - (int)pal[1];
+			b1 = (int)b - (int)pal[2];
+			dist = (r1*r1)+(g1*g1)+(b1*b1);
+			if (dist < bestdist) {
+				k=v;
+				bestdist = dist;
+			}
+		}
+		d_15to8table[i]=k;
+	}
+}
+
+// gl_vidnt.c:Check_Gamma (runs before GL_Init there, so the renderer is unknown: 0.7)
+static void Check_Gamma (unsigned char *pal)
+{
+	float	f, inf;
+	unsigned char	palette[768];
+	int		i;
+
+	if ((i = COM_CheckParm("-gamma")) == 0)
+		vid_gamma = 0.7;
+	else
+		vid_gamma = Q_atof(com_argv[i+1]);
+
+	for (i=0 ; i<768 ; i++)
+	{
+		f = pow ( (pal[i]+1)/256.0 , vid_gamma );
+		inf = f*255 + 0.5;
+		if (inf < 0)
+			inf = 0;
+		if (inf > 255)
+			inf = 255;
+		palette[i] = inf;
+	}
+
+	memcpy (pal, palette, sizeof(palette));
+}
+
+// gl_vidnt.c:GL_Init (no multitexture: the SGIS extension is gone from current drivers)
+void GL_Init (void)
+{
+	gl_vendor = (const char *)glGetString (GL_VENDOR);
+	Con_Printf ("GL_VENDOR: %s\n", gl_vendor);
+	gl_renderer = (const char *)glGetString (GL_RENDERER);
+	Con_Printf ("GL_RENDERER: %s\n", gl_renderer);
+	gl_version = (const char *)glGetString (GL_VERSION);
+	Con_Printf ("GL_VERSION: %s\n", gl_version);
+	gl_extensions = (const char *)glGetString (GL_EXTENSIONS);
+
+	glClearColor (1,0,0,0);
+	glCullFace(GL_FRONT);
+	glEnable(GL_TEXTURE_2D);
+
+	glEnable(GL_ALPHA_TEST);
+	glAlphaFunc(GL_GREATER, 0.666);
+
+	glPolygonMode (GL_FRONT_AND_BACK, GL_FILL);
+	glShadeModel (GL_FLAT);
+
+	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+	glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+	glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+}
+
+void GL_BeginRendering (int *x, int *y, int *width, int *height)
+{
+	*x = *y = 0;
+	*width = scr_width;
+	*height = scr_height;
+}
+
+void GL_EndRendering (void)
+{
+	double t0;
+
+	glFlush ();
+	Agent_Frame ();		// automation hooks see the finished frame in the back buffer
+	t0 = Sys_FloatTime ();
+	SDL_GL_SwapWindow (sdl_window);
+	vid_present_ms = (Sys_FloatTime () - t0) * 1000.0;
+}
+
+qboolean VID_Is8bit (void)
+{
+	return is8bit;
+}
+
+void VID_Init (unsigned char *palette)
+{
+	int			width, height, flags;
+	char		gldir[MAX_OSPATH];
+
+	if (SDL_InitSubSystem (SDL_INIT_VIDEO) < 0)
+		Sys_Error ("VID: SDL video init failed: %s", SDL_GetError ());
+
+	Cvar_RegisterVariable (&vid_mode);
+	Cvar_RegisterVariable (&gl_ztrick);
+
+	vid.maxwarpwidth = 320;	// gl_vidnt.c's WARP_WIDTH and WARP_HEIGHT
+	vid.maxwarpheight = 200;
+	vid.colormap = host_colormap;
+	vid.fullbright = 256 - LittleLong (*((int *)vid.colormap + 2048));
+
+	width = VID_ParmValue ("-width", 640);
+	height = VID_ParmValue ("-height", width * 3 / 4);
+
+	vid.conwidth = VID_ParmValue ("-conwidth", 640) & 0xfff8;
+	if (vid.conwidth < 320)
+		vid.conwidth = 320;
+	vid.conheight = VID_ParmValue ("-conheight", vid.conwidth * 3 / 4);
+	if (vid.conheight < 200)
+		vid.conheight = 200;
+
+	vid_fullscreen = COM_CheckParm ("-fullscreen") != 0;
+	flags = SDL_WINDOW_OPENGL;
+	if (COM_CheckParm ("-hidden"))
+		flags |= SDL_WINDOW_HIDDEN;
+	if (vid_fullscreen)
+		flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+
+	SDL_GL_SetAttribute (SDL_GL_DOUBLEBUFFER, 1);
+	SDL_GL_SetAttribute (SDL_GL_DEPTH_SIZE, 16);
+	sdl_window = SDL_CreateWindow ("GLQuake", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+			width, height, flags);
+	if (!sdl_window)
+		Sys_Error ("VID: couldn't create window: %s", SDL_GetError ());
+	sdl_glcontext = SDL_GL_CreateContext (sdl_window);
+	if (!sdl_glcontext)
+		Sys_Error ("VID: couldn't create a GL context: %s", SDL_GetError ());
+	SDL_GL_SetSwapInterval (0);
+	Con_Printf ("VID: SDL video driver %s, renderer opengl\n", SDL_GetCurrentVideoDriver ());
+
+	scr_width = width;
+	scr_height = height;
+	if (vid.conheight > height)
+		vid.conheight = height;
+	if (vid.conwidth > width)
+		vid.conwidth = width;
+	vid.width = vid.conwidth;
+	vid.height = vid.conheight;
+	vid.aspect = ((float)vid.height / (float)vid.width) * (320.0 / 240.0);
+	vid.numpages = 2;
+
+	GL_Init ();
+
+	sprintf (gldir, "%s/glquake", com_gamedir);
+	Sys_mkdir (gldir);
+
+	Check_Gamma (palette);
+	VID_SetPalette (palette);
+}
+
+void VID_Shutdown (void)
+{
+	if (sdl_window)
+	{
+		SDL_SetRelativeMouseMode (SDL_FALSE);
+		if (sdl_glcontext) SDL_GL_DeleteContext (sdl_glcontext);
+		SDL_DestroyWindow (sdl_window);
+		sdl_window = NULL;
+	}
+	SDL_QuitSubSystem (SDL_INIT_VIDEO);
+}
+
+int VID_SetMode (int modenum, unsigned char *palette)
+{
+	return true;
+}
+
+void VID_HandlePause (qboolean pause)
+{
+}
+
+void D_BeginDirectRect (int x, int y, byte *pbitmap, int width, int height)
+{
+}
+
+void D_EndDirectRect (int x, int y, int width, int height)
+{
+}
+
+#else	// the software renderer
+
+static SDL_Window	*sdl_window;
+static qboolean		vid_fullscreen;
+int		vid_surfcachesize;
+void	*vid_surfcache;
+static int	vid_highhunkmark;
+
+static SDL_Renderer	*sdl_renderer;
+static SDL_Texture	*sdl_texture;
+static byte			*vid_framebuffer;
+Uint32			vid_palette32[256];	// also used by sdl/agent.c
+double			vid_present_ms;		// time spent in the last VID_Update
+
 
 /*
 ================
@@ -285,6 +561,8 @@ void D_BeginDirectRect (int x, int y, byte *pbitmap, int width, int height)
 void D_EndDirectRect (int x, int y, int width, int height)
 {
 }
+
+#endif	// GLQUAKE
 
 static void VID_ToggleFullscreen (void)
 {

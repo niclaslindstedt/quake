@@ -56,6 +56,9 @@ def parse_args():
     p.add_argument("--weapon", help="axe shotgun supershotgun nailgun supernailgun grenadelauncher "
                                     "rocketlauncher lightning (or 1-8, sg/ssg/ng/sng/gl/rl/lg)")
     p.add_argument("--skill", type=int, default=1, help="0-3 (default 1)")
+    p.add_argument("--renderer", choices=("soft", "gl"), default="soft",
+                   help="soft: the software renderer (quake); gl: GLQuake (glquake, needs a GL display: "
+                        "xvfb-run when headless)")
     p.add_argument("--game", help="a mission pack's or mod's folder beside id1 (-game), e.g. hipnotic")
     p.add_argument("--no-god", action="store_true", help="don't enable god mode")
     p.add_argument("--no-notarget", action="store_true", help="don't enable notarget")
@@ -126,7 +129,8 @@ def write_cfg(name, lines):
 
 
 def run(args):
-    if not os.path.exists(ENGINE):
+    engine = ENGINE if args.renderer == "soft" else os.path.join(os.path.dirname(ENGINE), "glquake")
+    if not os.path.exists(engine):
         subprocess.run(["make", "-s", "-C", ROOT], check=True)
     os.makedirs(AGENT_DIR, exist_ok=True)
     out = os.path.abspath(args.out)
@@ -140,7 +144,7 @@ def run(args):
     tag = f"{os.getpid()}"
 
     # relative basedir (cwd is ROOT): engine paths are limited to MAX_OSPATH (128) chars
-    cmdline = [ENGINE, "-basedir", ".", "-width", str(args.width)]
+    cmdline = [engine, "-basedir", ".", "-width", str(args.width)]
     if args.game:
         cmdline += ["-game", args.game]
     if args.height:

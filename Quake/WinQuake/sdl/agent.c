@@ -31,14 +31,25 @@ of the License, or (at your option) any later version.
 #include <zlib.h>
 
 #include "quakedef.h"
+#ifndef GLQUAKE
 #include "r_local.h"
+#endif
 
 extern Uint32	vid_palette32[256];
 extern double	vid_present_ms;
 extern int		r_framecount;
+#ifdef GLQUAKE
+// The GL renderer keeps none of the software renderer's counters: they read 0 here, and the
+// render time is not measured (the bench's render_ms is 0).
+extern mleaf_t	*r_viewleaf;
+static int		c_surf, r_drawnpolycount, d_spanpixcount, c_faceclip, r_polycount;
+static int		r_amodels_drawn, r_outofsurfaces, r_outofedges, r_cnumsurfs;
+static double	r_time1;
+#else
 extern int		c_surf;
 extern int		r_drawnpolycount;
 extern int		d_spanpixcount;
+#endif
 extern cvar_t	scr_fov;
 extern cvar_t	scr_viewsize;
 extern cvar_t	skill;
@@ -250,7 +261,11 @@ static void Agent_WriteState (FILE *f)
 	fprintf (f, "    \"refdef\": [%d, %d, %d, %d],\n", r_refdef.vrect.x, r_refdef.vrect.y, r_refdef.vrect.width, r_refdef.vrect.height);
 	fprintf (f, "    \"fov\": %.1f,\n", scr_fov.value);
 	fprintf (f, "    \"viewsize\": %.0f,\n", scr_viewsize.value);
+#ifdef GLQUAKE
+	fprintf (f, "    \"renderer\": \"gl\"\n");
+#else
 	fprintf (f, "    \"renderer\": \"software\"\n");
+#endif
 	fprintf (f, "  }");
 }
 
@@ -295,6 +310,28 @@ static qboolean Agent_WritePNG (char *path)
 		return false;
 	}
 	p = raw;
+#ifdef GLQUAKE
+	// the finished frame from the back buffer, bottom row first in GL: flipped here
+	{
+		byte *rgb = malloc (w * 3 * h);
+		if (!rgb)
+		{
+			free (raw); free (z);
+			return false;
+		}
+		glPixelStorei (GL_PACK_ALIGNMENT, 1);
+		glReadBuffer (GL_BACK);
+		glReadPixels (0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, rgb);
+		for (y = 0 ; y < h ; y++)
+		{
+			*p++ = 0;	// filter: none
+			memcpy (p, rgb + (h - 1 - y) * w * 3, w * 3);
+			p += w * 3;
+		}
+		free (rgb);
+	}
+	(void)c; (void)x;
+#else
 	for (y = 0 ; y < h ; y++)
 	{
 		byte *src = vid.buffer + y * vid.rowbytes;
@@ -307,6 +344,7 @@ static qboolean Agent_WritePNG (char *path)
 			*p++ = c & 0xff;
 		}
 	}
+#endif
 	if (compress2 (z, &zlen, raw, (w * 3 + 1) * h, 6) != Z_OK)
 	{
 		free (raw); free (z);

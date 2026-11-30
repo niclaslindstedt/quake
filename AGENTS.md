@@ -58,7 +58,7 @@ Builds on macOS (arm64/x86_64, clang) and Linux (x86_64/aarch64, gcc or clang) w
 makefile (`Quake/WinQuake/Makefile.sdl`, picks the OS from `uname -s`). Dependencies:
 
 - macOS: `brew install sdl2 sdl2_mixer` (Homebrew include/lib paths are added automatically)
-- Debian/Ubuntu: `apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev`
+- Debian/Ubuntu: `apt install build-essential libsdl2-dev libsdl2-mixer-dev zlib1g-dev libgl1-mesa-dev libglu1-mesa-dev`
 
 Flags come from `sdl2-config` and `pkg-config` (`SDL2_mixer`, `zlib`). `make CC=clang` or `CC=gcc` picks the compiler.
 
@@ -92,6 +92,7 @@ tools/agentshot.py --map e1m1 --pos 480 -100 88 --angles 20 180 0 --weapon light
 tools/agentshot.py --map dm3 --pos ... --angles ... --nohud --cmd "r_drawviewmodel 0" --out /tmp/q1/x
 tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mid-demo screenshot
 tools/agentshot.py --game hipnotic --map hip1m1 --out /tmp/q1/hip1m1   # a mission pack beside id1
+xvfb-run -a -s "-screen 0 800x600x24" tools/agentshot.py --renderer gl --map e1m1 --out /tmp/q1/gl  # GLQuake
 ```
 
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).
@@ -267,6 +268,13 @@ Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_l
 - `sys_sdl.c`: `-agentstep` (opt-in, for repeatable agent runs) calls `Host_Frame` once per
   loop pass with a fake time of 1/72 s + 1e-6, with no sleep, so no call is rejected by the 72 fps
   cap. Without the option the loop is unchanged.
+- GLQuake (`build-*/glquake`, built beside `quake` by `Makefile.sdl` from id's `gl_*.c` with
+  `-DGLQUAKE`): `vid_sdl.c`'s `GLQUAKE` half opens an SDL GL window and carries `gl_vidnt.c`'s
+  palette, gamma (`Check_Gamma`: 0.7 unless `-gamma`), `GL_Init` (no multitexture),
+  `GL_BeginRendering` and `GL_EndRendering`; `agent.c` reads the shot with `glReadPixels` and reports
+  `"renderer": "gl"` (the software counters read 0). id's GL files are built as they are, with the
+  implicit-declaration and return-type errors turned back into warnings. `agentshot.py --renderer gl`
+  runs it; headless it needs a GL display (`xvfb-run`, Mesa's llvmpipe).
 - x86 assembly is not used (`id386` = 0). The C fallbacks are id's own.
 
 Engine edits (64-bit and compiler fixes only):

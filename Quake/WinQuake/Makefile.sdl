@@ -48,10 +48,36 @@ SRCS = cl_demo.c cl_input.c cl_main.c cl_parse.c cl_tent.c chase.c cmd.c common.
 
 OBJS = $(patsubst %.c,$(BUILDDIR)/%.o,$(SRCS))
 
-all: $(BUILDDIR)/quake
+# GLQuake (tool build for the agent tools, not in vanilla): id's GL renderer files in place of the
+# software renderer's, on the same SDL2 layer (sdl/vid_sdl.c's GLQUAKE half). Output glquake.
+GL_SRCS = cl_demo.c cl_input.c cl_main.c cl_parse.c cl_tent.c chase.c cmd.c common.c console.c \
+  crc.c cvar.c gl_draw.c gl_mesh.c gl_model.c gl_refrag.c gl_rlight.c gl_rmain.c gl_rmisc.c \
+  gl_rsurf.c gl_screen.c gl_test.c gl_warp.c host.c host_cmd.c keys.c menu.c mathlib.c net_dgrm.c \
+  net_loop.c net_main.c net_vcr.c net_udp.c net_bsd.c pr_cmds.c pr_edict.c pr_exec.c r_part.c \
+  sbar.c sv_main.c sv_phys.c sv_move.c sv_user.c zone.c view.c wad.c world.c snd_dma.c snd_mem.c \
+  snd_mix.c sdl/sys_sdl.c sdl/vid_sdl.c sdl/snd_sdl.c sdl/cd_sdl.c sdl/loc.c sdl/agent.c
+ifeq ($(UNAME_S),Darwin)
+GL_LIBS = -framework OpenGL
+GL_CFLAGS = -DGL_SILENCE_DEPRECATION
+else
+GL_LIBS = -lGL
+endif
+# id's GL files call their own functions without prototypes and leave a few returns out: built as
+# they are, with those two errors turned back into warnings.
+GL_CFLAGS += -Wno-error=implicit-function-declaration -Wno-error=return-type
+GL_OBJS = $(patsubst %.c,$(BUILDDIR)/gl/%.o,$(GL_SRCS))
+
+all: $(BUILDDIR)/quake $(BUILDDIR)/glquake
 
 $(BUILDDIR)/quake: $(OBJS)
 	$(CC) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+$(BUILDDIR)/glquake: $(GL_OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(GL_OBJS) $(LIBS) $(GL_LIBS)
+
+$(BUILDDIR)/gl/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DGLQUAKE $(GL_CFLAGS) -c $< -o $@
 
 $(BUILDDIR)/%.o: %.c
 	@mkdir -p $(dir $@)
