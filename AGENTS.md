@@ -273,7 +273,8 @@ Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_l
   palette, gamma (`Check_Gamma`: 0.7 unless `-gamma`), `GL_Init` (no multitexture),
   `GL_BeginRendering` and `GL_EndRendering`; `agent.c` reads the shot with `glReadPixels` and reports
   `"renderer": "gl"` (the software counters read 0). id's GL files are built as they are, with the
-  implicit-declaration and return-type errors turned back into warnings. `agentshot.py --renderer gl`
+  implicit-declaration and return-type errors turned back into warnings; on macOS
+  `sdl/darwin-gl/GL/` maps `<GL/gl.h>` and `<GL/glu.h>` to the OpenGL framework's headers. `agentshot.py --renderer gl`
   runs it; headless it needs a GL display (`xvfb-run`, Mesa's llvmpipe).
 - x86 assembly is not used (`id386` = 0). The C fallbacks are id's own.
 

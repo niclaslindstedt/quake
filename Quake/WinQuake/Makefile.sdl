@@ -58,7 +58,7 @@ GL_SRCS = cl_demo.c cl_input.c cl_main.c cl_parse.c cl_tent.c chase.c cmd.c comm
   snd_mix.c sdl/sys_sdl.c sdl/vid_sdl.c sdl/snd_sdl.c sdl/cd_sdl.c sdl/loc.c sdl/agent.c
 ifeq ($(UNAME_S),Darwin)
 GL_LIBS = -framework OpenGL
-GL_CFLAGS = -DGL_SILENCE_DEPRECATION
+GL_CFLAGS = -DGL_SILENCE_DEPRECATION -Isdl/darwin-gl
 else
 GL_LIBS = -lGL
 endif
