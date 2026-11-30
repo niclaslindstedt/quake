@@ -91,6 +91,7 @@ tools/agentshot.py --map e1m1 --pos 480 -100 88 --angles 20 180 0 --weapon light
     --pause --bench 120 --out /tmp/q1/shot
 tools/agentshot.py --map dm3 --pos ... --angles ... --nohud --cmd "r_drawviewmodel 0" --out /tmp/q1/x
 tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mid-demo screenshot
+tools/agentshot.py --game hipnotic --map hip1m1 --out /tmp/q1/hip1m1   # a mission pack beside id1
 ```
 
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).

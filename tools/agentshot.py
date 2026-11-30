@@ -56,6 +56,7 @@ def parse_args():
     p.add_argument("--weapon", help="axe shotgun supershotgun nailgun supernailgun grenadelauncher "
                                     "rocketlauncher lightning (or 1-8, sg/ssg/ng/sng/gl/rl/lg)")
     p.add_argument("--skill", type=int, default=1, help="0-3 (default 1)")
+    p.add_argument("--game", help="a mission pack's or mod's folder beside id1 (-game), e.g. hipnotic")
     p.add_argument("--no-god", action="store_true", help="don't enable god mode")
     p.add_argument("--no-notarget", action="store_true", help="don't enable notarget")
     p.add_argument("--pause", action="store_true", help="freeze the world before measuring/capturing")
@@ -140,6 +141,8 @@ def run(args):
 
     # relative basedir (cwd is ROOT): engine paths are limited to MAX_OSPATH (128) chars
     cmdline = [ENGINE, "-basedir", ".", "-width", str(args.width)]
+    if args.game:
+        cmdline += ["-game", args.game]
     if args.height:
         cmdline += ["-height", str(args.height)]
     if not args.show:
