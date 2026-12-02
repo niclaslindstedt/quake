@@ -139,7 +139,8 @@ JSON fields:
   plus alias models drawn, visible entities, surface-cache builds (`c_surf`), and out-of-surfaces/edges.
 - `state`: the player **in the captured frame** (written by `agent_capture` on the frame it saves):
   map, levelname, origin, eye, angles, `setpos`, weapon, health, armor, ammo, items bits,
-  monsters/secrets counts, skill, time (client), `sv_time` (server game time of that frame),
+  monsters/secrets counts, skill, time (client), `realtime` (the host's clock, which
+  GLQuake scrolls its sky and ripples its water on), `sv_time` (server game time of that frame),
   paused, view leaf and contents, resolution, refdef rect, fov, viewsize.
 - `bench_state`: the same fields at the end of the bench (before the screenshot).
 - A `--pos` inside solid does not stick: the game puts the player back where they stood (the
