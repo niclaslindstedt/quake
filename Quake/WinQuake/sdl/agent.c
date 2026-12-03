@@ -250,6 +250,7 @@ static void Agent_WriteState (FILE *f)
 	fprintf (f, "    \"secrets\": [%d, %d],\n", cl.stats[STAT_SECRETS], cl.stats[STAT_TOTALSECRETS]);
 	fprintf (f, "    \"skill\": %d,\n", (int)skill.value);
 	fprintf (f, "    \"time\": %.3f,\n", cl.time);
+	fprintf (f, "    \"realtime\": %.17g,\n", realtime);	/* the host clock GLQuake scrolls its sky and ripples its water on */
 	if (sv.active)
 		fprintf (f, "    \"sv_time\": %.17g,\n", sv.time);
 	else
