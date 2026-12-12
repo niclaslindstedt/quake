@@ -1129,6 +1129,7 @@ void SV_SpawnServer (char *server)
 		svs.clients[i].edict = ent;
 	}
 	
+	Agent_LoadStage ("sv.start");	// GE timing addition
 	sv.state = ss_loading;
 	sv.paused = false;
 
@@ -1137,6 +1138,7 @@ void SV_SpawnServer (char *server)
 	strcpy (sv.name, server);
 	sprintf (sv.modelname,"maps/%s.bsp", server);
 	sv.worldmodel = Mod_ForName (sv.modelname, false);
+	Agent_LoadStage ("sv.world");	// GE timing addition
 	if (!sv.worldmodel)
 	{
 		Con_Printf ("Couldn't spawn server %s\n", sv.modelname);
@@ -1184,7 +1186,9 @@ void SV_SpawnServer (char *server)
 // serverflags are for cross level information (sigils)
 	pr_global_struct->serverflags = svs.serverflags;
 	
+	Agent_LoadStage ("sv.models");	// GE timing addition
 	ED_LoadFromFile (sv.worldmodel->entities);
+	Agent_LoadStage ("sv.spawn");	// GE timing addition
 
 	sv.active = true;
 
@@ -1198,6 +1202,7 @@ void SV_SpawnServer (char *server)
 
 // create a baseline for more efficient communications
 	SV_CreateBaseline ();
+	Agent_LoadStage ("sv.settle");	// GE timing addition
 
 // send serverinfo to all connected clients
 	for (i=0,host_client = svs.clients ; i<svs.maxclients ; i++, host_client++)

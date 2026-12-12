@@ -284,6 +284,7 @@ void CL_ParseServerInfo (void)
 //
 // now we try to load everything else until a cache allocation fails
 //
+	Agent_LoadStage ("cl.serverinfo");	// GE timing addition
 
 	for (i=1 ; i<nummodels ; i++)
 	{
@@ -296,6 +297,7 @@ void CL_ParseServerInfo (void)
 		CL_KeepaliveMessage ();
 	}
 
+	Agent_LoadStage ("cl.models");	// GE timing addition
 	S_BeginPrecaching ();
 	for (i=1 ; i<numsounds ; i++)
 	{
@@ -308,7 +310,9 @@ void CL_ParseServerInfo (void)
 // local state
 	cl_entities[0].model = cl.worldmodel = cl.model_precache[1];
 	
+	Agent_LoadStage ("cl.sounds");	// GE timing addition
 	R_NewMap ();
+	Agent_LoadStage ("cl.newmap");	// GE timing addition
 
 	Hunk_Check ();		// make sure nothing is hurt
 	
