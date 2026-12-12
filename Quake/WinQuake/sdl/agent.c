@@ -56,6 +56,62 @@ extern cvar_t	skill;
 
 cvar_t	agent_settle = {"agent_settle", "10"};
 
+// GE timing addition: MAP-LOAD STAGES. Agent_LoadStage marks the end of a stage of a map's load
+// (calls in sv_main.c, model.c and cl_parse.c, each marked "GE timing addition"); a stage met more
+// than once (the brush models load as the world does) adds up. The first frame drawn in the map
+// closes the load, and with agent_loadtimes 1 the stages are printed then, in the order first met,
+// as "load: <stage> <ms> ms <count>x", and "load: total <ms> ms" (printing nothing before, so the
+// printing costs no stage). The server's sv.start begins a load; on a client with no local server
+// (a demo) cl.serverinfo begins it. Reads the clock only: the game is unchanged.
+cvar_t	agent_loadtimes = {"agent_loadtimes", "0"};
+#define MAX_LOAD_STAGES	32
+static double	load_start, load_last;
+static qboolean	load_on;
+static int		load_count;
+static struct { char name[16]; double ms; int times; } load_stages[MAX_LOAD_STAGES];
+
+void Agent_LoadStage (char *stage)
+{
+	double	now = Sys_FloatTime ();
+	int		i;
+
+	if (!strcmp (stage, "sv.start") || (!load_on && !strcmp (stage, "cl.serverinfo")))
+	{
+		load_start = load_last = now;
+		load_on = true;
+		load_count = 0;
+	}
+	if (!load_on)
+		return;
+	for (i = 0; i < load_count; i++)
+		if (!strcmp (load_stages[i].name, stage))
+			break;
+	if (i == load_count && load_count < MAX_LOAD_STAGES)
+	{
+		Q_strncpy (load_stages[i].name, stage, sizeof(load_stages[i].name) - 1);
+		load_stages[i].name[sizeof(load_stages[i].name) - 1] = 0;
+		load_stages[i].ms = 0;
+		load_stages[i].times = 0;
+		load_count++;
+	}
+	if (i < load_count)
+	{
+		load_stages[i].ms += (now - load_last) * 1000.0;
+		load_stages[i].times++;
+	}
+	load_last = now;
+	if (!strcmp (stage, "frame.first"))
+	{
+		load_on = false;
+		if (!agent_loadtimes.value)
+			return;
+		for (i = 0; i < load_count; i++)
+			Con_Printf ("load: %-14s %8.2f ms %dx\n", load_stages[i].name, load_stages[i].ms,
+				load_stages[i].times);
+		Con_Printf ("load: total          %8.2f ms\n", (now - load_start) * 1000.0);
+	}
+}
+
 #define MAX_PENDING	64
 
 typedef struct
@@ -690,6 +746,12 @@ void Agent_Frame (void)
 
 	last_framecount = r_framecount;
 
+	// GE timing addition: the first frame drawn in the map ends its load
+	if (load_on && rendered3d && Agent_InGame ())
+	{
+		Agent_LoadStage ("frame.first");
+	}
+
 	// benchmark sampling
 	if (bench.frames_left > 0)
 	{
@@ -796,6 +858,7 @@ void Agent_Frame (void)
 void Agent_Init (void)
 {
 	Cvar_RegisterVariable (&agent_settle);
+	Cvar_RegisterVariable (&agent_loadtimes);	// GE timing addition
 	Cmd_AddCommand ("setpos", Agent_SetPos_f);
 	Cmd_AddCommand ("getpos", Agent_GetPos_f);
 	Cmd_AddCommand ("agent_when_ready", Agent_WhenReady_f);

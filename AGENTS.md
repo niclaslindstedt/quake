@@ -161,6 +161,7 @@ JSON fields:
 | `agent_quit` | Exit immediately: no quit menu, no `config.cfg` write. |
 | `agent_ents <file.json> [classname-prefix]` | Write every live server entity (only those whose classname starts with the prefix, e.g. `monster_`, when given) as JSON (fields below) and print `agent_ents: N entities -> file`. Needs a local server. |
 | `agent_at <seconds> <cmds>` | Run `<cmds>` once the **server's** game time (`sv.time`, the QuakeC `time`) is at least `<seconds>`: checked once per presented frame, so it fires on the first frame at or after that time. Up to 32 pending, fired in the order queued; a time already passed fires on the next frame. Waits while no server runs; not cleared by a map change. Quote multiple commands. |
+| `agent_loadtimes 0\|1` | GE timing addition. With 1, the first frame drawn in a newly loaded map prints the map's load by stage, in ms: `load: <stage> <ms> ms <count>x` (a stage met more than once, as each brush model's read, adds up) and `load: total`. Stages: `sv.start`, `bsp.geometry`, `bsp.textures`, `bsp.lighting`, `bsp.faces`, `bsp.rest` (one BSP read), `sv.world`, `sv.models`, `sv.spawn` (the entities' spawn functions), `sv.settle` (the first physics frames and the baselines), `cl.serverinfo`, `cl.models`, `cl.sounds`, `cl.newmap` (the renderer's new map), `frame.first` (from there until the first frame is drawn). Set it before the map loads: `./run.sh -hidden -nosound +agent_loadtimes 1 +map e1m1 +agent_when_ready agent_quit`. A demo's load starts at `cl.serverinfo`. |
 | `-hidden` (command-line option) | Create the window hidden; rendering and capture still work. |
 | `-agentstep` (command-line option) | Every main-loop pass is one accepted host frame on a fake 1/72 s clock, run as fast as the machine allows. With `host_framerate 0.0138889` a run repeats bit for bit (see below). |
 
@@ -266,6 +267,10 @@ Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_l
   not original. `vid_sdl.c` calls `Agent_Frame` once per presented frame and supports `-hidden`.
 - `agent.c`: `agent_ents` (entity dump as JSON) and `agent_at` (commands at a server time). They
   only read the server's state; game behaviour is unchanged.
+- GE timing addition (map-load stages, `agent_loadtimes`): `Agent_LoadStage` in `agent.c`, its
+  prototype in `quakedef.h`, and one-line calls marked `// GE timing addition` in `sv_main.c`
+  (`SV_SpawnServer`), `model.c` (`Mod_LoadBrushModel`) and `cl_parse.c` (`CL_ParseServerInfo`). They
+  read the clock only; game behaviour is unchanged.
 - `sys_sdl.c`: `-agentstep` (opt-in, for repeatable agent runs) calls `Host_Frame` once per
   loop pass with a fake time of 1/72 s + 1e-6, with no sleep, so no call is rejected by the 72 fps
   cap. Without the option the loop is unchanged.

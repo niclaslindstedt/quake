@@ -1165,11 +1165,15 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadVertexes (&header->lumps[LUMP_VERTEXES]);
 	Mod_LoadEdges (&header->lumps[LUMP_EDGES]);
 	Mod_LoadSurfedges (&header->lumps[LUMP_SURFEDGES]);
+	Agent_LoadStage ("bsp.geometry");	// GE timing addition
 	Mod_LoadTextures (&header->lumps[LUMP_TEXTURES]);
+	Agent_LoadStage ("bsp.textures");	// GE timing addition
 	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
+	Agent_LoadStage ("bsp.lighting");	// GE timing addition
 	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
 	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
 	Mod_LoadFaces (&header->lumps[LUMP_FACES]);
+	Agent_LoadStage ("bsp.faces");	// GE timing addition
 	Mod_LoadMarksurfaces (&header->lumps[LUMP_MARKSURFACES]);
 	Mod_LoadVisibility (&header->lumps[LUMP_VISIBILITY]);
 	Mod_LoadLeafs (&header->lumps[LUMP_LEAFS]);
@@ -1177,6 +1181,7 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadClipnodes (&header->lumps[LUMP_CLIPNODES]);
 	Mod_LoadEntities (&header->lumps[LUMP_ENTITIES]);
 	Mod_LoadSubmodels (&header->lumps[LUMP_MODELS]);
+	Agent_LoadStage ("bsp.rest");	// GE timing addition
 
 	Mod_MakeHull0 ();
 	

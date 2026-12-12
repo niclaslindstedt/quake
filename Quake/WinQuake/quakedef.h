@@ -336,6 +336,9 @@ void Chase_Init (void);
 void Chase_Reset (void);
 void Chase_Update (void);
 
+// GE timing addition: map-load stage timing (sdl/agent.c, cvar agent_loadtimes); no effect on the game
+void Agent_LoadStage (char *stage);
+
 // localization of re-release "$key" strings (sdl/loc.c)
 char *LOC_GetString (char *s);
 qboolean LOC_HasPlaceholders (char *s);
