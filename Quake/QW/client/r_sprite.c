@@ -218,7 +218,7 @@ void R_SetupAndDrawSprite ()
 		scale = yscale * pout->zi;
 		pout->v = (ycenter - scale * transformed[1]);
 
-		pv += sizeof (vec5_t) / sizeof (pv);
+		pv += sizeof (vec5_t) / sizeof (*pv);	// SDL port: *pv (sizeof (pv) is 8 with 64-bit pointers)
 	}
 
 // draw it

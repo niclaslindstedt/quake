@@ -3,6 +3,9 @@
 /id1/
 /hipnotic/
 /rogue/
+/qw/
+*.qwd
+*.mvd
 *.pak
 *.pk3
 *.kpf
@@ -15,6 +18,7 @@
 
 # Build output
 Quake/WinQuake/build-*/
+Quake/QW/build-*/
 *.o
 *.log
 

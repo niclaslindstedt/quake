@@ -35,6 +35,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stdlib.h>
 #include <setjmp.h>
 #include <time.h>
+#include <ctype.h>	// SDL port: isspace in cl_main.c (was implicit)
+#include <stddef.h>	// SDL port: offsetof, intptr_t (64-bit fixes)
+#include <stdint.h>
 
 #include "bothdefs.h"
 
