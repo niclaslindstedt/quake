@@ -458,7 +458,7 @@ void SCR_DrawFPS (void)
 	static double lastframetime;
 	double t;
 	extern int fps_count;
-	static lastfps;
+	static int lastfps;	// SDL port: int (implicit int is an error in current compilers)
 	int x, y;
 	char st[80];
 
