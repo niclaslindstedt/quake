@@ -326,7 +326,8 @@ QuakeWorld client (`Quake/QW/`; built only by `make qwcl`):
   `VID_LockBuffer`/`VID_UnlockBuffer`, and music read from `id1/music`.
 - 64-bit and compiler fixes, each marked `SDL port`: `STRUCT_FROM_LINK` with `offsetof`
   (`common.h`), `d_edge.c` and `d_surf.c` as in WinQuake, `md4.c` 4-byte `UINT4` (wrong map
-  checksums otherwise), includes in `quakedef.h` and `net_chan.c`, and `r_sprite.c:R_SetupAndDrawSprite`
+  checksums otherwise), includes in `quakedef.h` and `net_chan.c`, `int` where id left it implicit (`menu.c`,
+  `screen.c`: gcc 14 and clang refuse it), and `r_sprite.c:R_SetupAndDrawSprite`
   stepping by `sizeof (*pv)` (with 8-byte pointers it stepped one float too few and overran the
   stack in `D_DrawSprite`).
 
