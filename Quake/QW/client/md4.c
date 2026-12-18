@@ -28,7 +28,7 @@ typedef unsigned char *POINTER;
 typedef unsigned short int UINT2;
 
 /* UINT4 defines a four byte word */
-#ifdef __alpha__
+#if defined(__alpha__) || defined(__LP64__)	// SDL port: __LP64__ (8-byte long: wrong map checksums)
 typedef unsigned int UINT4;
 #else
 typedef unsigned long int UINT4;

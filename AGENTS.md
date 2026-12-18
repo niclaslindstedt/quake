@@ -32,7 +32,9 @@ quake/
       sdl/            new SDL2 platform layer (macOS + Linux) and agent commands (all new code lives here)
       Makefile.sdl    build file for this port; output in WinQuake/build-darwin/quake or build-linux/quake
       gl_*.c          GLQuake renderer: in the tree for reference, NOT built
-    QW/               QuakeWorld client/server source: reference only, NOT built
+    QW/               QuakeWorld client/server source; only the client is built (`make qwcl`, below)
+      Makefile.sdl    builds QW/build-darwin/qwcl or build-linux/qwcl (id's client, software renderer)
+      sdl/            the client's SDL2 layer: copies of WinQuake/sdl's video, sound and CD files
     qw-qc/            QuakeWorld QuakeC source: reference only
 ```
 
@@ -77,6 +79,19 @@ make run ARGS="+map e1m1"     # pass engine args: -width 800 -height 600 -fullsc
 - The engine prints `PackFile:` / `FindFile:` lines for every file it loads. That is original behavior.
 - On Linux the console background reads `(Linux Quake 1.30) 1.09` instead of `1.09`: id's own
   `#ifdef __linux__` in `draw.c:Draw_ConsoleBackground`. Everything else renders identically.
+
+### The original QuakeWorld client (`make qwcl`)
+
+```
+make qwcl                     # Quake/QW/build-<os>/qwcl: id's QuakeWorld client (2.40), software renderer
+mkdir -p qw && cp some.qwd qw/
+SDL_VIDEODRIVER=offscreen Quake/QW/build-linux/qwcl -basedir . -nosound -nocdaudio +timedemo some
+```
+
+Use it to check that a client recording (`.qwd`) plays in the original program, or to connect to a
+QuakeWorld server as the 1997 client did. It reads `id1/` and writes into `qw/` (git-ignored).
+It has none of the agent commands; `screenshot` writes `qw/quakeNN.pcx`. The server (`QW/server`)
+is not built.
 
 ## Agent tooling
 
@@ -302,6 +317,18 @@ Data not from id:
 - `config/default.cfg` (installed as `id1/default.cfg`) is hand-written: the re-release pak ships none. It has a classic-style layout
   plus WASD, mouse1 attack and `+mlook`. **Don't use it as a reference for the original default
   bindings.**
+
+QuakeWorld client (`Quake/QW/`; built only by `make qwcl`):
+- `Makefile.sdl`: id's `Makefile.Linux` client objects without the x86 assembly and the X11, OSS and
+  Linux CD files; `-Dstricmp=strcasecmp` as id's makefile has, `-fcommon`.
+- `sdl/vid_sdl.c`, `sdl/snd_sdl.c`, `sdl/sdl_audio.h`, `sdl/cd_sdl.c`: WinQuake's SDL files with the
+  GLQuake half and the agent hooks left out, `Sys_DoubleTime` for the clock, empty
+  `VID_LockBuffer`/`VID_UnlockBuffer`, and music read from `id1/music`.
+- 64-bit and compiler fixes, each marked `SDL port`: `STRUCT_FROM_LINK` with `offsetof`
+  (`common.h`), `d_edge.c` and `d_surf.c` as in WinQuake, `md4.c` 4-byte `UINT4` (wrong map
+  checksums otherwise), includes in `quakedef.h` and `net_chan.c`, and `r_sprite.c:R_SetupAndDrawSprite`
+  stepping by `sizeof (*pv)` (with 8-byte pointers it stepped one float too few and overran the
+  stack in `D_DrawSprite`).
 
 ## Where things are (WinQuake)
 

@@ -85,7 +85,7 @@ void D_InitCaches (void *buffer, int size)
 //	if (!msg_suppress_1)
 //		Con_Printf ("%ik surface cache\n", size/1024);
 
-	sc_size = size - GUARDSIZE;
+	sc_size = (size - GUARDSIZE) & ~7;	// SDL port: 8-byte aligned blocks (64-bit)
 	sc_base = (surfcache_t *)buffer;
 	sc_rover = sc_base;
 	
@@ -140,9 +140,9 @@ surfcache_t     *D_SCAlloc (int width, int size)
 #ifdef __alpha__
 	size = (int)((long)&((surfcache_t *)0)->data[size]);
 #else
-	size = (int)&((surfcache_t *)0)->data[size];
+	size = (int)(offsetof(surfcache_t, data) + size);	// SDL port: offsetof (64-bit)
 #endif
-	size = (size + 3) & ~3;
+	size = (size + 7) & ~7;	// SDL port: 8-byte align for 64-bit pointers (was 4)
 	if (size > sc_size)
 		Sys_Error ("D_SCAlloc: %i > cache size",size);
 

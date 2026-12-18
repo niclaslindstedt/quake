@@ -198,7 +198,7 @@ void D_DrawSurfaces (void)
 #ifdef __alpha__
 			D_DrawSolidSurface (s, (int)((long)s->data & 0xFF));
 #else
-			D_DrawSolidSurface (s, (int)s->data & 0xFF);
+			D_DrawSolidSurface (s, (int)(intptr_t)s->data & 0xFF);	// SDL port: intptr_t (64-bit)
 #endif
 			D_DrawZSpans (s->spans);
 		}
