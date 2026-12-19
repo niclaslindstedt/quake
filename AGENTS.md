@@ -216,7 +216,7 @@ after that adds 0.0138889, so sample times land on 1.3 + k/72 (asking for 3 give
 `agent_ents` JSON (floats printed with 9 significant digits, so they round-trip; NaN/inf as `null`):
 
 ```
-{"map": "e1m3", "skill": 1, "time": 1.2000000000000002, "filter": "monster_",
+{"map": "e1m3", "skill": 1, "time": 1.2000000000000002, "source": "game", "filter": "monster_",
  "entities": [{"num": 54, "classname": "monster_zombie", "targetname": "t79", "target": "",
    "model": "progs/zombie.mdl", "origin": [40, -468, -359.96875], "angles": [0, 90, 0],
    "mins": [-16, -16, -24], "maxs": [16, 16, 40], "velocity": [0, 0, -80], "health": 60,
@@ -226,6 +226,9 @@ after that adds 0.0138889, so sample times land on 1.3 + k/72 (asking for 3 give
 ```
 
 - `time` is `sv.time` (double, 17 digits). `skill` is the `skill` cvar. `map` is the server's map name.
+  `source` is always `"game"`: the fields are the engine's own `entvars_t`, which every progs.dat
+  (every mod) has, so a mod gets the same dump (the other references say `"engine"` for a mod whose
+  game code has no agent code).
 - `num` is the entity number; free entities are skipped. Strings that are unset are `""`.
 - `origin`, `angles`, `mins`, `maxs` (relative to origin), `velocity`, `health`, `frame`,
   `nextthink` are the entity's fields as the game holds them.
@@ -280,6 +283,7 @@ them in step when one changes. Where a game differs, the cell says how.
 | `--game` (a mission pack or mod beside the base folder) | `-game` | `game` | `fs_game` | `fs_game` |
 | `--ents`, `--ents-filter`, `--shot-at` (game time, s) | `sv.time` (map loads at 1.2) | level time (first frame 0.2) | since map start | since map start |
 | `--fixed` (runs repeat byte for byte) | `-agentstep` + 1/72 s | `fixedtime` MS | `-agentstep` MS | `-agentstep` MS |
+| `agent_ents` under a mod's own game code (`"source"`: `"game"` = every field, `"engine"` = only what the engine shares with any game, the rest `null`) | every field in every mod (`entvars_t` is the same in every progs.dat) | mission packs: every field (their library has the agent code); other mods: `"engine"` | Team Arena: every field (its qagame is built from this source); other mods: `"engine"` | other mods: `"engine"` |
 | `state` = the screenshot's frame, `bench_state` = end of the bench | yes | yes | yes | yes |
 | Headless Linux with no display | software and GL run (SDL offscreen) | soft runs offscreen; GL starts `xvfb-run` itself | starts `xvfb-run` itself | starts `xvfb-run` itself |
 | Commands `setpos getpos agent_when_ready agent_sleep agent_capture <png> [state.json] agent_bench agent_info agent_quit agent_ents agent_at agent_key agent_loadtimes` | yes | yes | yes | yes |

@@ -632,7 +632,7 @@ static void Agent_Ents_f (void)
 	}
 	fprintf (f, "{\n  \"map\": ");
 	Agent_WriteJSONString (f, sv.name);
-	fprintf (f, ",\n  \"skill\": %d,\n  \"time\": %.17g,\n  \"filter\": ", (int)skill.value, sv.time);
+	fprintf (f, ",\n  \"skill\": %d,\n  \"time\": %.17g,\n  \"source\": \"game\",\n  \"filter\": ", (int)skill.value, sv.time);
 	Agent_WriteJSONString (f, prefix ? prefix : "");
 	fprintf (f, ",\n  \"entities\": [");
 	for (i = 0 ; i < sv.num_edicts ; i++)
