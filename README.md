@@ -42,8 +42,8 @@ Alt+Enter (Cmd+Enter on macOS) toggles fullscreen; Cmd+Q quits on macOS.
     tools/agentshot.py --map e1m1 --pos 480 -352 88 --angles 0 90 0 --weapon rocketlauncher --out /tmp/shot
 
 This loads the map, places the player, writes `/tmp/shot.png` and `/tmp/shot.json`
-(fps, render timings, renderer counters, player state). It runs headless too
-(`SDL_VIDEODRIVER=dummy` or `xvfb-run`). See `AGENTS.md`.
+(fps, render timings, renderer counters, player state). It runs headless too,
+software and GL alike, with no display needed. See `AGENTS.md`.
 
 ## License
 

@@ -676,6 +676,28 @@ static void Agent_Ents_f (void)
 	Con_Printf ("agent_ents: %d entities -> %s\n", n, path);
 }
 
+int Key_StringToKeynum (char *str);	// keys.c
+
+// agent_key <key>: press and release a key, as if typed (key names as for bind)
+static void Agent_Key_f (void)
+{
+	int key;
+
+	if (Cmd_Argc () != 2)
+	{
+		Con_Printf ("usage: agent_key <key>\n");
+		return;
+	}
+	key = Key_StringToKeynum (Cmd_Argv (1));
+	if (key < 0)
+	{
+		Con_Printf ("agent_key: unknown key %s\n", Cmd_Argv (1));
+		return;
+	}
+	Key_Event (key, true);
+	Key_Event (key, false);
+}
+
 static void Agent_Quit_f (void)
 {
 	fflush (stdout);
@@ -867,6 +889,7 @@ void Agent_Init (void)
 	Cmd_AddCommand ("agent_bench", Agent_Bench_f);
 	Cmd_AddCommand ("agent_info", Agent_Info_f);
 	Cmd_AddCommand ("agent_quit", Agent_Quit_f);
+	Cmd_AddCommand ("agent_key", Agent_Key_f);
 	Cmd_AddCommand ("agent_ents", Agent_Ents_f);
 	Cmd_AddCommand ("agent_at", Agent_At_f);
 }
