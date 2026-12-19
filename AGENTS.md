@@ -107,7 +107,7 @@ tools/agentshot.py --map e1m1 --pos 480 -100 88 --angles 20 180 0 --weapon light
 tools/agentshot.py --map dm3 --pos ... --angles ... --nohud --cmd "r_drawviewmodel 0" --out /tmp/q1/x
 tools/agentshot.py --demo demo1 --out /tmp/q1/demo1        # timedemo fps + a mid-demo screenshot
 tools/agentshot.py --game hipnotic --map hip1m1 --out /tmp/q1/hip1m1   # a mission pack beside id1
-xvfb-run -a -s "-screen 0 800x600x24" tools/agentshot.py --renderer gl --map e1m1 --out /tmp/q1/gl  # GLQuake
+tools/agentshot.py --renderer gl --map e1m1 --out /tmp/q1/gl  # GLQuake
 ```
 
 The script runs a hidden window (`--show` to see it) with sound off (`--sound` turns it on).
@@ -129,8 +129,9 @@ Engine errors (unknown map or demo, `Host_Error`, `Sys_Error`) make the run fail
 The interface is the same as in the Quake 2 reference repo (`niclaslindstedt/quake2`).
 
 Headless (Linux servers, CI, containers): the window is created hidden and the capture is
-taken from the 8-bit buffer, so no display is needed. Use `SDL_VIDEODRIVER=dummy` (or
-`offscreen`), or run under `xvfb-run`. The engine log has a `VID: SDL video driver X, renderer Y`
+taken from the 8-bit buffer, so no display is needed: with no display SDL picks its `offscreen`
+driver (`SDL_VIDEODRIVER=dummy` also works). GLQuake runs there too: SDL's offscreen driver makes
+its GL context through EGL (Mesa's llvmpipe), so `--renderer gl` needs no `xvfb-run` either. The engine log has a `VID: SDL video driver X, renderer Y`
 line. The `opengl` SDL render driver is only a hint; without GL, SDL falls back to its
 `software` renderer, which does not change the 8-bit frame.
 
@@ -173,6 +174,7 @@ JSON fields:
 | `agent_capture <file.png> [state.json]` | Write the next finished frame as a PNG at native resolution; with a second path, also write the state JSON (`{"state": {...}}`) of that same frame. |
 | `agent_bench <frames> <file.json>` | Measure the next N frames and write bench + state JSON (also prints a summary line). |
 | `agent_info [file.json]` | Write the state JSON (or print to stdout) and print a `setpos` line. |
+| `agent_key <key>` | Press and release a key (key names as for `bind`: `ESCAPE`, `ENTER`, `MOUSE1`, ...), as if typed (`keys.c:Key_Event`). |
 | `agent_quit` | Exit immediately: no quit menu, no `config.cfg` write. |
 | `agent_ents <file.json> [classname-prefix]` | Write every live server entity (only those whose classname starts with the prefix, e.g. `monster_`, when given) as JSON (fields below) and print `agent_ents: N entities -> file`. Needs a local server. |
 | `agent_at <seconds> <cmds>` | Run `<cmds>` once the **server's** game time (`sv.time`, the QuakeC `time`) is at least `<seconds>`: checked once per presented frame, so it fires on the first frame at or after that time. Up to 32 pending, fired in the order queued; a time already passed fires on the next frame. Waits while no server runs; not cleared by a map change. Quote multiple commands. |
@@ -266,6 +268,25 @@ For **original QuakeC game logic** (monsters, weapons, items), the 1.06 QuakeC s
 this repo. Treat `id1` gameplay details that come from progs as "re-release", not vanilla.
 `Quake/qw-qc/` is the QuakeWorld variant: close, but not identical.
 
+### The same in every reference (`../quake`, `../quake2`, `../quake3`, `../rtcw`)
+
+The four reference repos keep one agent interface; this table is the same in each AGENTS.md, so keep
+them in step when one changes. Where a game differs, the cell says how.
+
+| Piece | Quake | Quake II | Quake III | RtCW |
+|---|---|---|---|---|
+| `agentshot.py` map run: `--map --pos --angles --weapon --skill --fov --nohud --settle --bench --pause --cmd --width --height --show --sound --timeout --out` | yes | yes | yes (`--skill` is the bots' skill) | yes |
+| `--demo` (timedemo + a capture) | yes | yes | yes | yes |
+| `--game` (a mission pack or mod beside the base folder) | `-game` | `game` | `fs_game` | `fs_game` |
+| `--ents`, `--ents-filter`, `--shot-at` (game time, s) | `sv.time` (map loads at 1.2) | level time (first frame 0.2) | since map start | since map start |
+| `--fixed` (runs repeat byte for byte) | `-agentstep` + 1/72 s | `fixedtime` MS | `-agentstep` MS | `-agentstep` MS |
+| `state` = the screenshot's frame, `bench_state` = end of the bench | yes | yes | yes | yes |
+| Headless Linux with no display | software and GL run (SDL offscreen) | soft runs offscreen; GL starts `xvfb-run` itself | starts `xvfb-run` itself | starts `xvfb-run` itself |
+| Commands `setpos getpos agent_when_ready agent_sleep agent_capture <png> [state.json] agent_bench agent_info agent_quit agent_ents agent_at agent_key agent_loadtimes` | yes | yes | yes | yes |
+| Pausing the world | vanilla `pause` (`pausable 1`) | vanilla `pause` | `agent_pause` | `agent_pause` |
+| Hiding the HUD | vanilla `viewsize 120` | `agent_hud 0` | vanilla `cg_draw2D 0` | vanilla `cg_draw2D 0` |
+| Game-specific extras | `--renderer soft\|gl` | `--renderer soft\|gl` | `--bots`, `--gametype`, `--maxfps`, `--windowed` | `--mp --team --class`, `--save/--load`, `agent_pregame`, `agent_team`, `--maxfps`, `--windowed` |
+
 ## Deviations from upstream id source
 
 All in `Quake/WinQuake/`. To see the exact edits, diff against upstream id-Software/Quake commit bf4ac42 (`git log` here starts with the pristine upstream import).
@@ -296,7 +317,7 @@ Platform layer (new files in `sdl/`, shared by macOS and Linux, replacing `sys_l
   `"renderer": "gl"` (the software counters read 0). id's GL files are built as they are, with the
   implicit-declaration and return-type errors turned back into warnings; on macOS
   `sdl/darwin-gl/GL/` maps `<GL/gl.h>` and `<GL/glu.h>` to the OpenGL framework's headers. `agentshot.py --renderer gl`
-  runs it; headless it needs a GL display (`xvfb-run`, Mesa's llvmpipe).
+  runs it; headless it renders through SDL's offscreen driver and EGL (Mesa's llvmpipe).
 - x86 assembly is not used (`id386` = 0). The C fallbacks are id's own.
 
 Engine edits (64-bit and compiler fixes only):
