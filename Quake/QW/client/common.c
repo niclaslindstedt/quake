@@ -1949,7 +1949,7 @@ void Info_RemoveKey (char *s, char *key)
 
 		if (!strcmp (key, pkey) )
 		{
-			strcpy (start, s);	// remove this part
+			memmove (start, s, strlen(s) + 1);	// remove this part (SDL port: strcpy on overlapping text scrambles it)
 			return;
 		}
 
